@@ -9,14 +9,13 @@ from functools import reduce
 re_ast_node = re.compile(f'(abstract[ \t\n]*)?struct[ \t\n]*([a-zA-Z_][a-zA-Z_0-9]*)[ \t\n]*\\{{');
 re_ast_section = re.compile(f'^BEGIN AST\n.*?\nEND AST\n', re.DOTALL | re.MULTILINE)
 re_block_delimiters = re.compile('[{};]');
-re_field = re.compile('(related[ \t\n]+)?(?:(dpa_u_list)\\(([^)]*)\\)|([a-zA-Z_][a-zA-Z_0-9]*\\*?))[ \t\n]*([a-zA-Z_][a-zA-Z_0-9]*)[ \t\n]*(?:\\[([^\\]]*)\\])?$');
+re_field = re.compile('(related[ \t\n]+)?(?:(dpa_u_list|MAP)\\(([^)]*)\\)|((?:struct )?[a-zA-Z_][a-zA-Z_0-9]*\\*?))[ \t\n]*([a-zA-Z_][a-zA-Z_0-9]*)[ \t\n]*(?:\\[([^\\]]*)\\])?$');
 re_comment = re.compile('(?://|#)[^\n]*|/\\*.*?\\*/', re.DOTALL)
 
 def parse_ast_header(content):
   content = re_comment.sub('', content)
   content = re_ast_section.search(content)[0]
-  nodes = dict()
-
+  structs = dict()
   pos=0
   while True:
     match = re_ast_node.search(content, pos)
@@ -54,32 +53,54 @@ def parse_ast_header(content):
         if not parts:
           continue
         parts = parts.groups()
+        is_struct = False
         is_related = parts[0] != None
-        is_list = parts[1] != None
+        is_list = parts[1] == 'dpa_u_list'
+        is_map = parts[1] == 'MAP'
         typ = parts[2] or parts[3]
-        if not typ.startswith(type_prefix):
-          continue
-        typ = typ[len(type_prefix):]
+        key_typ = None
+        if is_map:
+          key_typ, typ = typ.split(',')
+          key_typ = key_typ.strip()
+        typ = typ.strip()
+        if typ.startswith('struct '):
+          is_struct = True
+          typ = typ[7:]
         fname = parts[4]
         count = int(parts[5] or 1)
+        if not typ.startswith(type_prefix):
+          if is_struct and typ in structs and not is_list and not is_map:
+            for bfname in ([fname] if parts[5] is None else [f"{fname}[{i}]" for i in range(0, count)]):
+              struct = structs[typ]
+              for ffname, field in struct["fields"].items():
+                fields[f"{bfname}.{ffname}"] = field
+          continue
+        typ = typ[len(type_prefix):]
         fields[fname] = {
           "name": fname,
+          "is_map": is_map,
           "is_list": is_list,
           "is_related": is_related,
           "type": typ,
+          "key_type": key_typ,
           "count": count,
         }
-    if name.startswith(type_prefix):
-      name = name[len(type_prefix):]
-      nodes[name] = {
-        "kind": 'ast_node',
-        "is_abstract": 'abstract' in modifier,
-        "name": name,
-        "fields": fields,
-        "super": None,
-        "derived": [],
-      }
+    structs[name] = {
+      "kind": 'ast_node',
+      "is_abstract": 'abstract' in modifier,
+      "name": name,
+      "fields": fields,
+      "super": None,
+      "derived": [],
+    }
     pos = last
+  nodes = dict()
+  for k,v in structs.items():
+    if k.startswith(type_prefix):
+      k = k[len(type_prefix):]
+      v = {**v}
+      v["name"] = k
+      nodes[k] = v
   for t in nodes.values():
     for k, f in [*t['fields'].items()]:
       typ = f["type"]
@@ -91,7 +112,7 @@ def parse_ast_header(content):
         continue
       if not isptr:
         if t['super']:
-          raise Exception("Multiple inherritance not implemented")
+          raise Exception("Multiple inheritance not implemented")
         t['super'] = t['fields'][k]
         del t['fields'][k]
         nodes[typ]['derived'].append(t['name'])
@@ -172,11 +193,16 @@ if __name__ == '__main__':
       if len(children):
         c_source += f'    .children = (const struct AST_M_child[]){{\n'
         for member,f in children.items():
+          ctyp = 'E_AST_M_member'
+          if f['is_list']:
+            ctyp = 'E_AST_M_list'
+          elif f['is_map']:
+            ctyp = f"MAP_TYPE({f['key_type']})"
           c_source += f'      {{\n'
           c_source += f'        .name = "{member}",\n'
           c_source += f'        .offset = offsetof({type_prefix}{typ['name']}, {member}),\n'
           c_source += f'        .count = {f['count']},\n'
-          c_source += f'        .is_list = {+f['is_list']},\n'
+          c_source += f'        .type = {ctyp},\n'
           c_source += f'      }},\n'
         c_source += f'    }},\n'
         c_source += f'    .children_count = {len(children)},\n'

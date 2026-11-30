@@ -13,24 +13,6 @@ static void* AST_new_g(enum AST_node_type type, AST_AST* parent){
 }
 #define AST_new(NAME, parent) (AST_##NAME*)AST_new_g(AST_T_##NAME, parent)
 
-enum visibility {
-  VISIBILITY_EXTERNAL = 1,
-  VISIBILITY_GLOBAL,
-  VISIBILITY_MODULE,
-  VISIBILITY_LOCAL,
-};
-
-struct scope {
-  dpa_u_map_string_t entry_map; // struct scope_entry*
-};
-
-enum scop_entry_type {
-  SCOPE_ENTRY_NAMED_CONSTANT,
-};
-
-struct scope_entry {
-  dpa_u_a_bo_unique_t name;
-};
 
 static inline bool token_is_identifier(const struct token*restrict token, dpa_u_a_bo_unique_t bo){
   if(token->type != TOKEN_IDENTIFIER)

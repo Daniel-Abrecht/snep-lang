@@ -5,11 +5,33 @@
 bool AST_IT_next(AST_IT*restrict it, bool skip_null){
   if(!it) return false;
 next:
-  if(it->node && it->node+1 < it->end){
-    it->node += 1;
-    if(skip_null && !*it->node)
-      goto next;
-    return true;
+  bool n = false;
+  switch(it->type){
+    if(0)
+      case E_AST_M_member:
+      case E_AST_M_list:
+    {
+      if(it->node+1 < it->it.end){
+        it->node += 1;
+        n = true;
+      }
+    }
+    if(0){
+#define C(X) \
+      if(0) case E_AST_M_map_ ## X : { \
+        if(!dpa_u_map_it_next((dpa_u_map_ ## X ## _t *)it->entry, &it->it.map_ ## X)) \
+          break; \
+        it->node = (AST_AST**)&dpa_u_map_it_value((dpa_u_map_ ## X ## _t *)it->entry, &it->it.map_ ## X).ptr; \
+      }
+      C(string) C(pointer)
+      C(uc) C(us) C(u) C(lu) C(llu)
+#undef C
+    }
+    if(n){
+      if(skip_null && !*it->node)
+        goto next;
+      return true;
+    }
   }
   if(!it->ast) return false;
   enum AST_node_type type = it->ast->type;
@@ -24,15 +46,30 @@ next:
     }
     const AST_M_child* child = &meta->children[it->child-1];
     void* entry = ((char*)it->ast) + child->offset;
-    if(child->is_list){
-      dpa_u_list(AST_AST*)* list = entry;
-      it->node = dpa_u_list_data(list);
-      it->end = it->node + dpa_u_list_length(list);
-    }else{
-      it->node = entry;
-      it->end = (AST_AST**)entry + child->count;
+    const enum AST_M_child_type type = child->type;
+    it->type = type;
+    switch(type){
+      case E_AST_M_member: {
+        it->node = entry;
+        it->it.end = (AST_AST**)entry + child->count;
+      } break;
+      case E_AST_M_list: {
+        dpa_u_list(AST_AST*)* list = entry;
+        it->node = dpa_u_list_data(list);
+        it->it.end = it->node + dpa_u_list_length(list);
+      } break;
+      case E_AST_M_map_string:
+      case E_AST_M_map_pointer:
+      case E_AST_M_map_uc:
+      case E_AST_M_map_us:
+      case E_AST_M_map_u:
+      case E_AST_M_map_lu:
+      case E_AST_M_map_llu:
+        it->entry = entry;
+        memset(&it->it, 0, sizeof(it->it));
+        goto next;
     }
-    if(it->node < it->end){
+    if(it->node < it->it.end){
       if(skip_null && !*it->node)
         goto next;
       return true;

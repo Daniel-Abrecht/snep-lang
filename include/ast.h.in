@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <gmp.h>
 #include <dpa/utils/list.h>
+#include <dpa/utils/map.h>
 #include <dpa/utils/bo.h>
 
 #define abstract
@@ -13,6 +14,40 @@
 
 #define AST_is(VALUE, TYPE) ((VALUE) >= AST_S_##TYPE && (VALUE) <= AST_E_##TYPE)
 
+enum AST_M_child_type {
+  E_AST_M_member = 1,
+  E_AST_M_list,
+  E_AST_M_map_string,
+  E_AST_M_map_pointer,
+  E_AST_M_map_uc,
+  E_AST_M_map_us,
+  E_AST_M_map_u,
+  E_AST_M_map_lu,
+  E_AST_M_map_llu,
+  E_AST_M_map_start = E_AST_M_map_string,
+  E_AST_M_map_end = E_AST_M_map_llu,
+};
+
+// TODO: add something like this to the utility library
+#define MAP(KT, VT) dpa_u_typeof(_Generic((KT){0}, \
+    dpa_u_a_bo_unique_t: (dpa_u_map_string_t){0}, \
+    void*: (dpa_u_map_pointer_t){0}, \
+    unsigned char: (dpa_u_map_uc_t){0}, \
+    unsigned short: (dpa_u_map_us_t){0}, \
+    unsigned: (dpa_u_map_u_t){0}, \
+    long unsigned: (dpa_u_map_lu_t){0}, \
+    long long unsigned: (dpa_u_map_llu_t){0} \
+  ))
+
+#define MAP_TYPE(KT) _Generic((KT){0}, \
+    dpa_u_a_bo_unique_t: E_AST_M_map_string, \
+    void*: E_AST_M_map_pointer, \
+    unsigned char: E_AST_M_map_uc, \
+    unsigned short: E_AST_M_map_us, \
+    unsigned: E_AST_M_map_u, \
+    long unsigned: E_AST_M_map_lu, \
+    long long unsigned: E_AST_M_map_llu \
+  )
 
 typedef struct AST_M_child AST_M_child;
 typedef struct AST_M_type AST_M_type;
@@ -22,7 +57,7 @@ struct AST_M_child {
   const char* name;
   int offset;
   int count;
-  bool is_list;
+  enum AST_M_child_type type : 8; 
 };
 
 struct AST_M_type {
@@ -41,6 +76,16 @@ abstract struct AST_AST {
   related AST_AST* parent;
 };
 
+enum visibility {
+  VISIBILITY_EXTERNAL = 1,
+  VISIBILITY_GLOBAL,
+  VISIBILITY_MODULE,
+  VISIBILITY_LOCAL,
+};
+
+struct scope {
+  MAP(dpa_u_a_bo_unique_t, AST_AST*) map;
+};
 
 ////// Statement //////
 
@@ -50,13 +95,12 @@ abstract struct AST_statement {
 
 struct AST_statement_expression {
   AST_AST ast;
-  struct AST_expression* expression;
+  AST_expression* expression;
 };
 
 struct AST_declaration { // Note: also used for definitions. Definitions have a value.
   AST_statement statement;
   dpa_u_a_bo_unique_t name;
-  // struct scope_entry entry;
   AST_expression* expression;
 };
 
@@ -74,8 +118,8 @@ struct AST_block_unknown {
 
 abstract struct AST_block_declarative {
   AST_block block;
+  struct scope scope;
   dpa_u_list(AST_statement*) declarations;
-  // scope scope;
 };
 
 struct AST_block_module {
@@ -83,7 +127,7 @@ struct AST_block_module {
 };
 
 struct AST_block_code {
-  AST_block block;
+  AST_block_declarative block;
   dpa_u_list(AST_statement*) statement;
   bool is_stackful;
 };
@@ -215,14 +259,32 @@ END AST
 typedef struct AST_IT AST_IT;
 struct AST_IT {
   const AST_AST* ast;
-  AST_AST **node, **end;
+  AST_AST **node;
+  union {
+    AST_AST **end;
+    dpa_u_map_string_it_fast_t  map_string;
+    dpa_u_map_pointer_it_fast_t map_pointer;
+    dpa_u_map_uc_it_fast_t      map_uc;
+    dpa_u_map_us_it_fast_t      map_us;
+    dpa_u_map_u_it_fast_t       map_u;
+    dpa_u_map_lu_it_fast_t      map_lu;
+    dpa_u_map_llu_it_fast_t     map_llu;
+  } it;
+  void* entry;
   int child;
+  enum AST_M_child_type type : 8; 
 };
 
 bool AST_IT_next(AST_IT*restrict ast, bool skip_null);
 
 void print_ast_tree(const AST_AST* ast, int indent);
 void print_ast_node(const AST_AST* ast, int indent);
+
+static inline struct scope* AST_get_scope(AST_AST* ast){
+  if(AST_is(ast->type, block_declarative))
+    return &dpa_u_container_of(ast, AST_block_declarative, block.ast)->scope;
+  return 0;
+}
 
 extern const struct AST_M_type ast_type_meta[];
 
