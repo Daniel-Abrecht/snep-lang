@@ -232,7 +232,7 @@ bool AST_replace(AST_AST* old_child, AST_AST* new_child){
     AST_replace(new_child, 0);
   if(!old_child->parent)
     return !new_child;
-  for(AST_IT it = {.ast=old_child->parent}; AST_IT_next(&it, true); ){
+  for(AST_IT it = {.ast=old_child->parent, .flags=AST_IT_F_NO_NULL}; AST_IT_next(&it); ){
     if(*it.node != old_child)
       continue;
     *it.node = new_child;
@@ -607,6 +607,10 @@ AST_block* parse_block_declarative(AST_block_unknown* ub, enum AST_node_type typ
     if(!s){
       // goto error; // TODO
       continue;
+    }
+    if(AST_is(s->ast.type, declaration)){
+      AST_declaration* dec = dpa_u_container_of(s, AST_declaration, statement);
+      dpa_u_map_set(&b->scope.map, dec->name, dec);
     }
     dpa_u_list_append(&b->declarations, 1, &s);
   }

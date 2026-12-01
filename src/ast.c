@@ -2,10 +2,9 @@
 #include <tokenizer.h>
 #include <dpa/utils/bo.h>
 
-bool AST_IT_next(AST_IT*restrict it, bool skip_null){
+bool AST_IT_next(AST_IT*restrict it){
   if(!it) return false;
 next:
-  bool n = false;
   switch(it->type){
     if(0)
       case E_AST_M_member:
@@ -13,7 +12,8 @@ next:
     {
       if(it->node+1 < it->it.end){
         it->node += 1;
-        n = true;
+      }else{
+        break;
       }
     }
     if(0){
@@ -27,11 +27,9 @@ next:
       C(uc) C(us) C(u) C(lu) C(llu)
 #undef C
     }
-    if(n){
-      if(skip_null && !*it->node)
-        goto next;
-      return true;
-    }
+    if((it->flags & AST_IT_F_NO_NULL) && !*it->node)
+      goto next;
+    return true;
   }
   if(!it->ast) return false;
   enum AST_node_type type = it->ast->type;
@@ -50,10 +48,14 @@ next:
     it->type = type;
     switch(type){
       case E_AST_M_member: {
+        if(it->flags & AST_IT_F_NO_MEMBER)
+          continue;
         it->node = entry;
         it->it.end = (AST_AST**)entry + child->count;
       } break;
       case E_AST_M_list: {
+        if(it->flags & AST_IT_F_NO_LIST)
+          continue;
         dpa_u_list(AST_AST*)* list = entry;
         it->node = dpa_u_list_data(list);
         it->it.end = it->node + dpa_u_list_length(list);
@@ -64,28 +66,27 @@ next:
       case E_AST_M_map_us:
       case E_AST_M_map_u:
       case E_AST_M_map_lu:
-      case E_AST_M_map_llu:
+      case E_AST_M_map_llu: {
+        if(it->flags & AST_IT_F_NO_MAP)
+          continue;
         it->entry = entry;
         memset(&it->it, 0, sizeof(it->it));
-        goto next;
+      } goto next;
     }
     if(it->node < it->it.end){
-      if(skip_null && !*it->node)
+      if((it->flags & AST_IT_F_NO_NULL) && !*it->node)
         goto next;
       return true;
     }
   }
 }
 
-void print_ast_node_member(const AST_AST* ast, int indent, const AST_M_child* child){
+void print_ast_node(const AST_AST* ast, int indent){
   if(!ast){
-    printf("%*snull", indent, "");
+    printf("null");
   }else{
     const AST_M_type* meta = &ast_type_meta[ast->type];
-    printf("%*s%s", indent, "", meta->name);
-  }
-  if(child){
-    printf(" : %s", child->name);
+    printf("%s", meta->name);
   }
   if(ast) switch(ast->type){
     case AST_T_declaration: {
@@ -117,20 +118,48 @@ void print_ast_node_member(const AST_AST* ast, int indent, const AST_M_child* ch
   puts("");
 }
 
-void print_ast_node(const AST_AST* ast, int indent){
-  print_ast_node_member(ast, indent, 0);
-}
-
-void print_ast_tree_sub(const AST_AST* ast, int indent, const AST_M_child* child, bool skip_null){
-  print_ast_node_member(ast, indent, child);
-  AST_IT it = {.ast=ast};
-  while(AST_IT_next(&it, skip_null)){
+void print_ast_tree_sub(const AST_AST* ast, int indent, enum ast_it_flags flags){
+  print_ast_node(ast, indent);
+  AST_IT it = {.ast=ast, .flags=flags};
+  const AST_M_child* last_child = 0;
+  int steps = 0;
+  while(AST_IT_next(&it)){
     const AST_M_type* meta = &ast_type_meta[ast->type];
     const AST_M_child* child = &meta->children[it.child-1];
-    print_ast_tree_sub(*it.node, indent+2, child, skip_null);
+    const bool new_child = last_child != child;
+    last_child = child;
+    if(new_child){
+      printf("%*s.%s", indent+2, "", child->name);
+      steps = 2;
+      if(child->count > 1 || it.type != E_AST_M_member){
+        printf("\n%*s", indent+4, "");
+        steps = 4;
+      }else{
+        printf(" : ");
+      }
+    }else{
+      printf("%*s", indent+steps, "");
+    }
+    switch(it.type){
+      case E_AST_M_member:
+      case E_AST_M_list:
+        break;
+      if(0) case E_AST_M_map_string: {
+        dpa_u_bo_t bo = dpa_u_to_bo(dpa_u_map_it_get_key((dpa_u_map_string_t*)it.entry, &it.it.map_string));
+        printf("`%.*s` -> ", (int)bo.size, (char*)bo.data);
+      }
+      case E_AST_M_map_pointer:
+      case E_AST_M_map_uc:
+      case E_AST_M_map_us:
+      case E_AST_M_map_u:
+      case E_AST_M_map_lu:
+      case E_AST_M_map_llu:
+        break;
+    }
+    print_ast_tree_sub(*it.node, indent+steps, flags);
   }
 }
 
 void print_ast_tree(const AST_AST* ast, int indent){
-  print_ast_tree_sub(ast, indent, 0, true);
+  print_ast_tree_sub(ast, indent, AST_IT_F_NO_NULL);
 }

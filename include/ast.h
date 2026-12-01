@@ -547,6 +547,12 @@ static_assert(offsetof(AST_op_nothing, operator_unary) == 0, "AST_op_nothing::op
 // </AST_END>
 
 
+enum ast_it_flags {
+  AST_IT_F_NO_NULL   = 1<<0,
+  AST_IT_F_NO_MEMBER = 1<<1,
+  AST_IT_F_NO_LIST   = 1<<2,
+  AST_IT_F_NO_MAP    = 1<<3,
+};
 
 typedef struct AST_IT AST_IT;
 struct AST_IT {
@@ -565,9 +571,10 @@ struct AST_IT {
   void* entry;
   int child;
   enum AST_M_child_type type : 8; 
+  enum ast_it_flags flags : 8;
 };
 
-bool AST_IT_next(AST_IT*restrict ast, bool skip_null);
+bool AST_IT_next(AST_IT*restrict ast);
 
 void print_ast_tree(const AST_AST* ast, int indent);
 void print_ast_node(const AST_AST* ast, int indent);
