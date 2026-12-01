@@ -144,17 +144,34 @@ void print_ast_tree_sub(const AST_AST* ast, int indent, enum ast_it_flags flags)
       case E_AST_M_member:
       case E_AST_M_list:
         break;
-      if(0) case E_AST_M_map_string: {
+      case E_AST_M_map_string: {
         dpa_u_bo_t bo = dpa_u_to_bo(dpa_u_map_it_get_key((dpa_u_map_string_t*)it.entry, &it.it.map_string));
         printf("`%.*s` -> ", (int)bo.size, (char*)bo.data);
-      }
-      case E_AST_M_map_pointer:
-      case E_AST_M_map_uc:
-      case E_AST_M_map_us:
-      case E_AST_M_map_u:
-      case E_AST_M_map_lu:
-      case E_AST_M_map_llu:
-        break;
+      } break;
+      case E_AST_M_map_pointer: {
+        void* x = dpa_u_map_it_get_key((dpa_u_map_pointer_t*)it.entry, &it.it.map_pointer);
+        printf("%p -> ", x);
+      } break;
+      case E_AST_M_map_uc: {
+        unsigned x = dpa_u_map_it_get_key((dpa_u_map_uc_t*)it.entry, &it.it.map_uc);
+        printf("%u -> ", x);
+      } break;
+      case E_AST_M_map_us: {
+        unsigned x = dpa_u_map_it_get_key((dpa_u_map_us_t*)it.entry, &it.it.map_us);
+        printf("%u -> ", x);
+      } break;
+      case E_AST_M_map_u: {
+        unsigned x = dpa_u_map_it_get_key((dpa_u_map_u_t*)it.entry, &it.it.map_u);
+        printf("%u -> ", x);
+      } break;
+      case E_AST_M_map_lu: {
+        long unsigned x = dpa_u_map_it_get_key((dpa_u_map_lu_t*)it.entry, &it.it.map_lu);
+        printf("%lu -> ", x);
+      } break;
+      case E_AST_M_map_llu: {
+        long long unsigned x = dpa_u_map_it_get_key((dpa_u_map_llu_t*)it.entry, &it.it.map_llu);
+        printf("%llu -> ", x);
+      } break;
     }
     print_ast_tree_sub(*it.node, indent+steps, flags);
   }
