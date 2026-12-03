@@ -45,6 +45,7 @@ next:
     const AST_M_child* child = &meta->children[it->child-1];
     void* entry = ((char*)it->ast) + child->offset;
     const enum AST_M_child_type type = child->type;
+    it->entry = entry;
     it->type = type;
     switch(type){
       case E_AST_M_member: {
@@ -69,7 +70,6 @@ next:
       case E_AST_M_map_llu: {
         if(it->flags & AST_IT_F_NO_MAP)
           continue;
-        it->entry = entry;
         memset(&it->it, 0, sizeof(it->it));
       } goto next;
     }
