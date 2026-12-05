@@ -15,7 +15,7 @@
 
 #define AST_is(VALUE, TYPE) ((VALUE) >= AST_S_##TYPE && (VALUE) <= AST_E_##TYPE)
 
-enum AST_M_child_type {
+enum AST_M_field_type {
   E_AST_M_member = 1,
   E_AST_M_list,
   E_AST_M_map_string,
@@ -50,20 +50,21 @@ enum AST_M_child_type {
     long long unsigned: E_AST_M_map_llu \
   )
 
-typedef struct AST_M_child AST_M_child;
+typedef struct AST_M_field AST_M_field;
 typedef struct AST_M_type AST_M_type;
 typedef struct AST_IT AST_IT;
 
-struct AST_M_child {
+struct AST_M_field {
   const char* name;
   int offset;
   int count;
-  enum AST_M_child_type type : 8; 
+  enum AST_M_field_type type : 8; 
+  unsigned is_child;
 };
 
 struct AST_M_type {
   const char* name;
-  const struct AST_M_child* children;
+  const struct AST_M_field* children;
   int children_count;
   int size; // sizeof(AST_*)
 };
@@ -315,6 +316,7 @@ enum visibility {
 };
 
 struct scope {
+  related AST_AST* parent_scope;
   MAP(dpa_u_a_bo_unique_t, AST_AST*) map;
 };
 
@@ -548,10 +550,11 @@ static_assert(offsetof(AST_op_nothing, operator_unary) == 0, "AST_op_nothing::op
 
 
 enum ast_it_flags {
-  AST_IT_F_NO_NULL   = 1<<0,
-  AST_IT_F_NO_MEMBER = 1<<1,
-  AST_IT_F_NO_LIST   = 1<<2,
-  AST_IT_F_NO_MAP    = 1<<3,
+  AST_IT_F_NO_NULL      = 1<<0,
+  AST_IT_F_NON_CHILDREN = 1<<1,
+  AST_IT_F_NO_MEMBER    = 1<<2,
+  AST_IT_F_NO_LIST      = 1<<3,
+  AST_IT_F_NO_MAP       = 1<<4,
 };
 
 typedef struct AST_IT AST_IT;
@@ -570,7 +573,7 @@ struct AST_IT {
   } it;
   void* entry;
   int child;
-  enum AST_M_child_type type : 8; 
+  enum AST_M_field_type type : 8; 
   enum ast_it_flags flags : 8;
 };
 

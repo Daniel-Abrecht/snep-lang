@@ -42,9 +42,11 @@ next:
       it->child = 0;
       return false;
     }
-    const AST_M_child* child = &meta->children[it->child-1];
+    const AST_M_field* child = &meta->children[it->child-1];
     void* entry = ((char*)it->ast) + child->offset;
-    const enum AST_M_child_type type = child->type;
+    const enum AST_M_field_type type = child->type;
+    if(!child->is_child && !(it->flags & AST_IT_F_NON_CHILDREN))
+      continue;
     it->entry = entry;
     it->type = type;
     switch(type){
@@ -86,7 +88,7 @@ void print_ast_node(const AST_AST* ast, int indent){
     printf("null");
   }else{
     const AST_M_type* meta = &ast_type_meta[ast->type];
-    printf("%s", meta->name);
+    printf("\x1B[1m%s\x1B[0m \x1B[90m(%p)\x1B[0m", meta->name, (void*)ast);
   }
   if(ast) switch(ast->type){
     case AST_T_declaration: {
@@ -121,15 +123,17 @@ void print_ast_node(const AST_AST* ast, int indent){
 void print_ast_tree_sub(const AST_AST* ast, int indent, enum ast_it_flags flags){
   print_ast_node(ast, indent);
   AST_IT it = {.ast=ast, .flags=flags};
-  const AST_M_child* last_child = 0;
+  const AST_M_field* last_child = 0;
   int steps = 0;
   while(AST_IT_next(&it)){
     const AST_M_type* meta = &ast_type_meta[ast->type];
-    const AST_M_child* child = &meta->children[it.child-1];
+    const AST_M_field* child = &meta->children[it.child-1];
+    if(!child->is_child && child->offset == offsetof(AST_AST, parent))
+      continue;
     const bool new_child = last_child != child;
     last_child = child;
     if(new_child){
-      printf("%*s.%s", indent+2, "", child->name);
+      printf("%*s\x1B[92;1m.%s\x1B[0m", indent+2, "", child->name);
       steps = 2;
       if(child->count > 1 || it.type != E_AST_M_member){
         printf("\n%*s", indent+4, "");
@@ -146,37 +150,43 @@ void print_ast_tree_sub(const AST_AST* ast, int indent, enum ast_it_flags flags)
         break;
       case E_AST_M_map_string: {
         dpa_u_bo_t bo = dpa_u_to_bo(dpa_u_map_it_get_key((dpa_u_map_string_t*)it.entry, &it.it.map_string));
-        printf("`%.*s` -> ", (int)bo.size, (char*)bo.data);
+        printf("\x1B[93;1m`%.*s`\x1B[0m -> ", (int)bo.size, (char*)bo.data);
       } break;
       case E_AST_M_map_pointer: {
         void* x = dpa_u_map_it_get_key((dpa_u_map_pointer_t*)it.entry, &it.it.map_pointer);
-        printf("%p -> ", x);
+        printf("\x1B[36;1m%p\x1B[0m -> ", x);
       } break;
       case E_AST_M_map_uc: {
         unsigned x = dpa_u_map_it_get_key((dpa_u_map_uc_t*)it.entry, &it.it.map_uc);
-        printf("%u -> ", x);
+        printf("\x1B[96;1m%u\x1B[0m -> ", x);
       } break;
       case E_AST_M_map_us: {
         unsigned x = dpa_u_map_it_get_key((dpa_u_map_us_t*)it.entry, &it.it.map_us);
-        printf("%u -> ", x);
+        printf("\x1B[96;1m%u\x1B[0m -> ", x);
       } break;
       case E_AST_M_map_u: {
         unsigned x = dpa_u_map_it_get_key((dpa_u_map_u_t*)it.entry, &it.it.map_u);
-        printf("%u -> ", x);
+        printf("\x1B[96;1m%u\x1B[0m -> ", x);
       } break;
       case E_AST_M_map_lu: {
         long unsigned x = dpa_u_map_it_get_key((dpa_u_map_lu_t*)it.entry, &it.it.map_lu);
-        printf("%lu -> ", x);
+        printf("\x1B[96;1m%lu\x1B[0m -> ", x);
       } break;
       case E_AST_M_map_llu: {
         long long unsigned x = dpa_u_map_it_get_key((dpa_u_map_llu_t*)it.entry, &it.it.map_llu);
-        printf("%llu -> ", x);
+        printf("\x1B[96;1m%llu\x1B[0m -> ", x);
       } break;
     }
-    print_ast_tree_sub(*it.node, indent+steps, flags);
+    if(child->is_child){
+      print_ast_tree_sub(*it.node, indent+steps, flags);
+      if(ast != it.node[0]->parent)
+        printf("\x1B[31m%*s.parent = %p but expected %p\x1B[0m\n", indent+steps+2, "", (void*)it.node[0]->parent, (void*)ast);
+    }else{
+      printf("-> %s (%p)\n", ast_type_meta[it.node[0]->type].name, (void*)*it.node);
+    }
   }
 }
 
 void print_ast_tree(const AST_AST* ast, int indent){
-  print_ast_tree_sub(ast, indent, AST_IT_F_NO_NULL);
+  print_ast_tree_sub(ast, indent, AST_IT_F_NO_NULL|AST_IT_F_NON_CHILDREN);
 }

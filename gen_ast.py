@@ -188,11 +188,10 @@ if __name__ == '__main__':
     if typ['kind'] == 'ast_node' and not typ['is_abstract']:
       c_source += f'  [AST_T_{typ['name']}] = {{\n'
       fields = get_fields(node_types, typ)
-      children = {k:v for k,v in fields.items() if not v['is_related']}
       c_source += f'    .name = {json.dumps(typ['name'])},\n'
-      if len(children):
-        c_source += f'    .children = (const struct AST_M_child[]){{\n'
-        for member,f in children.items():
+      if len(fields):
+        c_source += f'    .children = (const struct AST_M_field[]){{\n'
+        for member,f in fields.items():
           ctyp = 'E_AST_M_member'
           if f['is_list']:
             ctyp = 'E_AST_M_list'
@@ -203,9 +202,10 @@ if __name__ == '__main__':
           c_source += f'        .offset = offsetof({type_prefix}{typ['name']}, {member}),\n'
           c_source += f'        .count = {f['count']},\n'
           c_source += f'        .type = {ctyp},\n'
+          c_source += f'        .is_child = {1-f['is_related']},\n'
           c_source += f'      }},\n'
         c_source += f'    }},\n'
-        c_source += f'    .children_count = {len(children)},\n'
+        c_source += f'    .children_count = {len(fields)},\n'
       c_source += f'    .size = sizeof({type_prefix}{typ['name']}),\n'
       c_source += f'  }},\n'
   c_source += f'}};\n'
