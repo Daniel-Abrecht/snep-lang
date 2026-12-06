@@ -311,7 +311,7 @@ void insert_node_by_precedence(
   exit(99);
 }
 
-AST_expression* parse_expression(struct token** start, struct token** end){
+AST_expression* parse_expression(struct token** start, struct token** end, AST_AST* scope_node){
   // Note: currently, we need to backtrack at most once, if an infix operator or EOF follows an infix operator
   // We only handle that special case
   int backtrack_i = 0;
@@ -355,12 +355,13 @@ AST_expression* parse_expression(struct token** start, struct token** end){
     bool maybe_function_call = false;
     switch(t[0]->type){
       case TOKEN_BLOCK: {
+        int tmp = 0;
         struct token_block* b = (struct token_block*)t[0];
         switch(b->block_type){
           case TOKEN_BLOCK_PARENTHESIS: { // ()
             struct token** tokens = dpa_u_list_data(&b->token_list);
             size_t size = dpa_u_list_length(&b->token_list);
-            value = parse_expression(tokens, tokens+size);
+            value = parse_expression(tokens, tokens+size, scope_node);
             maybe_function_call = true;
           } break;
           case TOKEN_BLOCK_BRACKET: { // []
@@ -374,11 +375,24 @@ AST_expression* parse_expression(struct token** start, struct token** end){
             struct token** tokens = dpa_u_list_data(&b->token_list);
             size_t size = dpa_u_list_length(&b->token_list);
             AST_op_subscript* sop = AST_new(op_subscript, 0);
-            AST_expression* expr = parse_expression(tokens, tokens+size);
+            AST_expression* expr = parse_expression(tokens, tokens+size, scope_node);
             insert_node_by_precedence(top, &sop->operator_binary.operator.expression, 0x0100);
             sop->operator_binary.input[1] = expr;
             expr->ast.parent = &sop->operator_binary.operator.expression.ast;
           }; break;
+          {
+            case TOKEN_BLOCK_BRACE_AUTO: tmp = 0;
+            if(0) case TOKEN_BLOCK_BRACE_CODE: tmp = AST_T_block_code;
+            if(0) case TOKEN_BLOCK_BRACE_TYPE: tmp = AST_T_block_struct_type;
+            if(0) case TOKEN_BLOCK_BRACE_VALUE: tmp = AST_T_block_struct_value;
+            // if(0) case TOKEN_BLOCK_BRACE_TEMPLATE: {}
+            AST_block_unknown* ub = AST_new(block_unknown, 0);
+            AST_incomplete_block_unknown* iub = AST_new(incomplete_block_unknown, 0);
+            iub->block = ub;
+            ub->block.ast.parent = &iub->expression.ast;
+            iub->target_type = tmp;
+            value = &iub->expression;
+          } break;
         }
       }; break;
       case TOKEN_SPACE:
@@ -527,9 +541,10 @@ AST_expression* parse_expression(struct token** start, struct token** end){
   return bottom;
 }
 
-AST_statement* parse_declaration(struct token*** pit, struct token** end, enum AST_node_type type){
+AST_statement* parse_declaration(struct token*** pit, struct token** end, AST_block_declarative* b){
+  const enum AST_node_type type = b->block.ast.type;
   struct token** it = *pit;
-  enum visibility visibility=0;
+  enum visibility visibility = 0;
   if(token_is_identifier(it[0], KW(KW_EXTERN))){
     visibility = VISIBILITY_EXTERNAL;
     it++;
@@ -566,13 +581,16 @@ AST_statement* parse_declaration(struct token*** pit, struct token** end, enum A
 found:;
   AST_declaration* dec = calloc(1, sizeof(AST_declaration));
   dec->statement.ast.type = AST_T_declaration;
+  dec->statement.ast.parent = &b->block.ast;
   dec->name = name;
-  dec->expression = parse_expression(expr_start, it);
+  dec->expression = parse_expression(expr_start, it, &b->block.ast);
+  dec->expression->ast.parent = &dec->statement.ast;
   *pit = it + consume_delimiter;
   return &dec->statement;
 }
 
-AST_statement* parse_statement(struct token*** pit, struct token** end, enum AST_node_type type){
+AST_statement* parse_statement(struct token*** pit, struct token** end, AST_block_declarative* b){
+  const enum AST_node_type type = b->block.ast.type;
   struct token** it = *pit;
   if(AST_is(type, block_code)){
     if(token_is_identifier(it[0], KW(KW_WHILE))){
@@ -583,7 +601,7 @@ AST_statement* parse_statement(struct token*** pit, struct token** end, enum AST
       puts("if");
     }
   }
-  AST_statement* s = parse_declaration(pit, end, type);
+  AST_statement* s = parse_declaration(pit, end, b);
   if(s) return s;
   print_token(*it, 0);
   it++;
@@ -598,12 +616,20 @@ AST_block* parse_block_declarative(AST_block_unknown* ub, enum AST_node_type typ
   }else if(AST_is(type, block_struct_type)){
     b = calloc(1, sizeof(AST_block_struct_type));
   }else return 0;
+  b->block.ast.parent = ub->block.ast.parent;
+  struct scope* scope = AST_get_scope(&b->block.ast);
+  for(AST_AST* it=b->block.ast.parent; it; it=it->parent){
+    if(!AST_get_scope(it))
+      continue;
+    scope->parent_scope = it;
+    break;
+  }
   b->block.ast.type = type;
   struct token**const start = dpa_u_list_data(&ub->token_list);
   struct token**const end = start + dpa_u_list_length(&ub->token_list);
   struct token** it = start;
   while(it < end){
-    AST_statement* s = parse_statement(&it, end, type);
+    AST_statement* s = parse_statement(&it, end, b);
     if(!s){
       // goto error; // TODO
       continue;
@@ -614,6 +640,7 @@ AST_block* parse_block_declarative(AST_block_unknown* ub, enum AST_node_type typ
     }
     dpa_u_list_append(&b->declarations, 1, &s);
   }
+  AST_replace(&ub->block.ast, &b->block.ast);
   return &b->block;
 }
 

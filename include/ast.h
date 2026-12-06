@@ -96,13 +96,13 @@ enum AST_node_type {
   AST_S_block_struct_type = 5,
   AST_T_block_struct_type = 5,
   AST_E_block_struct_type = 5,
-  AST_E_block_declarative = 5,
-  AST_S_block_dataflow = 6,
-  AST_T_block_dataflow = 6,
-  AST_E_block_dataflow = 6,
-  AST_S_block_struct_value = 7,
-  AST_T_block_struct_value = 7,
-  AST_E_block_struct_value = 7,
+  AST_S_block_struct_value = 6,
+  AST_T_block_struct_value = 6,
+  AST_E_block_struct_value = 6,
+  AST_E_block_declarative = 6,
+  AST_S_block_dataflow = 7,
+  AST_T_block_dataflow = 7,
+  AST_E_block_dataflow = 7,
   AST_E_block = 7,
   AST_S_expression = 8,
   AST_S_named_constant = 8,
@@ -120,125 +120,128 @@ enum AST_node_type {
   AST_S_integer_value = 12,
   AST_T_integer_value = 12,
   AST_E_integer_value = 12,
-  AST_S_operator = 13,
-  AST_S_operator_unary = 13,
-  AST_S_op_copy = 13,
-  AST_T_op_copy = 13,
-  AST_E_op_copy = 13,
-  AST_S_op_deref = 14,
-  AST_T_op_deref = 14,
-  AST_E_op_deref = 14,
-  AST_S_op_ref = 15,
-  AST_T_op_ref = 15,
-  AST_E_op_ref = 15,
-  AST_S_op_meta = 16,
-  AST_T_op_meta = 16,
-  AST_E_op_meta = 16,
-  AST_S_op_negate = 17,
-  AST_T_op_negate = 17,
-  AST_E_op_negate = 17,
-  AST_S_op_invert = 18,
-  AST_T_op_invert = 18,
-  AST_E_op_invert = 18,
-  AST_S_op_not = 19,
-  AST_T_op_not = 19,
-  AST_E_op_not = 19,
-  AST_S_incomplete_member_or_deref_cast = 20,
-  AST_T_incomplete_member_or_deref_cast = 20,
-  AST_E_incomplete_member_or_deref_cast = 20,
-  AST_S_op_nothing = 21,
-  AST_T_op_nothing = 21,
-  AST_E_op_nothing = 21,
-  AST_E_operator_unary = 21,
-  AST_S_operator_binary = 22,
-  AST_T_operator_binary = 22,
-  AST_S_op_member = 23,
-  AST_T_op_member = 23,
-  AST_E_op_member = 23,
-  AST_S_op_cast = 24,
-  AST_T_op_cast = 24,
-  AST_E_op_cast = 24,
-  AST_S_op_assignment = 25,
-  AST_S_op_assignment_normal = 25,
-  AST_T_op_assignment_normal = 25,
-  AST_E_op_assignment_normal = 25,
-  AST_S_op_assignment_inline = 26,
-  AST_T_op_assignment_inline = 26,
-  AST_E_op_assignment_inline = 26,
-  AST_E_op_assignment = 26,
-  AST_S_op_subscript = 27,
-  AST_T_op_subscript = 27,
-  AST_E_op_subscript = 27,
-  AST_S_op_minus = 28,
-  AST_T_op_minus = 28,
-  AST_E_op_minus = 28,
-  AST_S_op_plus = 29,
-  AST_T_op_plus = 29,
-  AST_E_op_plus = 29,
-  AST_S_op_multiply = 30,
-  AST_T_op_multiply = 30,
-  AST_E_op_multiply = 30,
-  AST_S_op_divide = 31,
-  AST_T_op_divide = 31,
-  AST_E_op_divide = 31,
-  AST_S_op_reminder = 32,
-  AST_T_op_reminder = 32,
-  AST_E_op_reminder = 32,
-  AST_S_op_divide_reminder = 33,
-  AST_T_op_divide_reminder = 33,
-  AST_E_op_divide_reminder = 33,
-  AST_S_op_power = 34,
-  AST_T_op_power = 34,
-  AST_E_op_power = 34,
-  AST_S_op_bitshift_left = 35,
-  AST_T_op_bitshift_left = 35,
-  AST_E_op_bitshift_left = 35,
-  AST_S_op_bitshift_right = 36,
-  AST_T_op_bitshift_right = 36,
-  AST_E_op_bitshift_right = 36,
-  AST_S_op_binary_and = 37,
-  AST_T_op_binary_and = 37,
-  AST_E_op_binary_and = 37,
-  AST_S_op_binary_or = 38,
-  AST_T_op_binary_or = 38,
-  AST_E_op_binary_or = 38,
-  AST_S_op_binary_xor = 39,
-  AST_T_op_binary_xor = 39,
-  AST_E_op_binary_xor = 39,
-  AST_S_op_logic_and = 40,
-  AST_T_op_logic_and = 40,
-  AST_E_op_logic_and = 40,
-  AST_S_op_logic_or = 41,
-  AST_T_op_logic_or = 41,
-  AST_E_op_logic_or = 41,
-  AST_S_op_equal = 42,
-  AST_T_op_equal = 42,
-  AST_E_op_equal = 42,
-  AST_S_op_not_equal = 43,
-  AST_T_op_not_equal = 43,
-  AST_E_op_not_equal = 43,
-  AST_S_op_less_than = 44,
-  AST_T_op_less_than = 44,
-  AST_E_op_less_than = 44,
-  AST_S_op_less_than_equal = 45,
-  AST_T_op_less_than_equal = 45,
-  AST_E_op_less_than_equal = 45,
-  AST_S_op_greater_than = 46,
-  AST_T_op_greater_than = 46,
-  AST_E_op_greater_than = 46,
-  AST_S_op_greater_than_equal = 47,
-  AST_T_op_greater_than_equal = 47,
-  AST_E_op_greater_than_equal = 47,
-  AST_E_operator_binary = 47,
-  AST_S_incomplete_expression_application = 48,
-  AST_T_incomplete_expression_application = 48,
-  AST_E_incomplete_expression_application = 48,
-  AST_E_operator = 48,
-  AST_S_expr_terminator = 49,
-  AST_T_expr_terminator = 49,
-  AST_E_expr_terminator = 49,
-  AST_E_expression = 49,
-  AST_E_AST = 49,
+  AST_S_incomplete_block_unknown = 13,
+  AST_T_incomplete_block_unknown = 13,
+  AST_E_incomplete_block_unknown = 13,
+  AST_S_operator = 14,
+  AST_S_operator_unary = 14,
+  AST_S_op_copy = 14,
+  AST_T_op_copy = 14,
+  AST_E_op_copy = 14,
+  AST_S_op_deref = 15,
+  AST_T_op_deref = 15,
+  AST_E_op_deref = 15,
+  AST_S_op_ref = 16,
+  AST_T_op_ref = 16,
+  AST_E_op_ref = 16,
+  AST_S_op_meta = 17,
+  AST_T_op_meta = 17,
+  AST_E_op_meta = 17,
+  AST_S_op_negate = 18,
+  AST_T_op_negate = 18,
+  AST_E_op_negate = 18,
+  AST_S_op_invert = 19,
+  AST_T_op_invert = 19,
+  AST_E_op_invert = 19,
+  AST_S_op_not = 20,
+  AST_T_op_not = 20,
+  AST_E_op_not = 20,
+  AST_S_incomplete_member_or_deref_cast = 21,
+  AST_T_incomplete_member_or_deref_cast = 21,
+  AST_E_incomplete_member_or_deref_cast = 21,
+  AST_S_op_nothing = 22,
+  AST_T_op_nothing = 22,
+  AST_E_op_nothing = 22,
+  AST_E_operator_unary = 22,
+  AST_S_operator_binary = 23,
+  AST_T_operator_binary = 23,
+  AST_S_op_member = 24,
+  AST_T_op_member = 24,
+  AST_E_op_member = 24,
+  AST_S_op_cast = 25,
+  AST_T_op_cast = 25,
+  AST_E_op_cast = 25,
+  AST_S_op_assignment = 26,
+  AST_S_op_assignment_normal = 26,
+  AST_T_op_assignment_normal = 26,
+  AST_E_op_assignment_normal = 26,
+  AST_S_op_assignment_inline = 27,
+  AST_T_op_assignment_inline = 27,
+  AST_E_op_assignment_inline = 27,
+  AST_E_op_assignment = 27,
+  AST_S_op_subscript = 28,
+  AST_T_op_subscript = 28,
+  AST_E_op_subscript = 28,
+  AST_S_op_minus = 29,
+  AST_T_op_minus = 29,
+  AST_E_op_minus = 29,
+  AST_S_op_plus = 30,
+  AST_T_op_plus = 30,
+  AST_E_op_plus = 30,
+  AST_S_op_multiply = 31,
+  AST_T_op_multiply = 31,
+  AST_E_op_multiply = 31,
+  AST_S_op_divide = 32,
+  AST_T_op_divide = 32,
+  AST_E_op_divide = 32,
+  AST_S_op_reminder = 33,
+  AST_T_op_reminder = 33,
+  AST_E_op_reminder = 33,
+  AST_S_op_divide_reminder = 34,
+  AST_T_op_divide_reminder = 34,
+  AST_E_op_divide_reminder = 34,
+  AST_S_op_power = 35,
+  AST_T_op_power = 35,
+  AST_E_op_power = 35,
+  AST_S_op_bitshift_left = 36,
+  AST_T_op_bitshift_left = 36,
+  AST_E_op_bitshift_left = 36,
+  AST_S_op_bitshift_right = 37,
+  AST_T_op_bitshift_right = 37,
+  AST_E_op_bitshift_right = 37,
+  AST_S_op_binary_and = 38,
+  AST_T_op_binary_and = 38,
+  AST_E_op_binary_and = 38,
+  AST_S_op_binary_or = 39,
+  AST_T_op_binary_or = 39,
+  AST_E_op_binary_or = 39,
+  AST_S_op_binary_xor = 40,
+  AST_T_op_binary_xor = 40,
+  AST_E_op_binary_xor = 40,
+  AST_S_op_logic_and = 41,
+  AST_T_op_logic_and = 41,
+  AST_E_op_logic_and = 41,
+  AST_S_op_logic_or = 42,
+  AST_T_op_logic_or = 42,
+  AST_E_op_logic_or = 42,
+  AST_S_op_equal = 43,
+  AST_T_op_equal = 43,
+  AST_E_op_equal = 43,
+  AST_S_op_not_equal = 44,
+  AST_T_op_not_equal = 44,
+  AST_E_op_not_equal = 44,
+  AST_S_op_less_than = 45,
+  AST_T_op_less_than = 45,
+  AST_E_op_less_than = 45,
+  AST_S_op_less_than_equal = 46,
+  AST_T_op_less_than_equal = 46,
+  AST_E_op_less_than_equal = 46,
+  AST_S_op_greater_than = 47,
+  AST_T_op_greater_than = 47,
+  AST_E_op_greater_than = 47,
+  AST_S_op_greater_than_equal = 48,
+  AST_T_op_greater_than_equal = 48,
+  AST_E_op_greater_than_equal = 48,
+  AST_E_operator_binary = 48,
+  AST_S_incomplete_expression_application = 49,
+  AST_T_incomplete_expression_application = 49,
+  AST_E_incomplete_expression_application = 49,
+  AST_E_operator = 49,
+  AST_S_expr_terminator = 50,
+  AST_T_expr_terminator = 50,
+  AST_E_expr_terminator = 50,
+  AST_E_expression = 50,
+  AST_E_AST = 50,
 };
 typedef struct AST_AST AST_AST;
 typedef struct AST_statement AST_statement;
@@ -250,14 +253,15 @@ typedef struct AST_block_declarative AST_block_declarative;
 typedef struct AST_block_module AST_block_module;
 typedef struct AST_block_code AST_block_code;
 typedef struct AST_block_struct_type AST_block_struct_type;
-typedef struct AST_block_dataflow AST_block_dataflow;
 typedef struct AST_block_struct_value AST_block_struct_value;
+typedef struct AST_block_dataflow AST_block_dataflow;
 typedef struct AST_expression AST_expression;
 typedef struct AST_named_constant AST_named_constant;
 typedef struct AST_struct_type AST_struct_type;
 typedef struct AST_struct_value AST_struct_value;
 typedef struct AST_string_value AST_string_value;
 typedef struct AST_integer_value AST_integer_value;
+typedef struct AST_incomplete_block_unknown AST_incomplete_block_unknown;
 typedef struct AST_operator AST_operator;
 typedef struct AST_operator_unary AST_operator_unary;
 typedef struct AST_op_copy AST_op_copy;
@@ -360,7 +364,7 @@ struct AST_block_module {
 };
 
 struct AST_block_code {
-  AST_block_declarative block;
+  AST_block_declarative block_declarative;
   dpa_u_list(AST_statement*) statement;
   bool is_stackful;
 };
@@ -374,9 +378,8 @@ struct AST_block_struct_type {
 };
 
 struct AST_block_struct_value {
-  AST_block block;
+  AST_block_declarative block_declarative;
 };
-
 
 ////// Expression //////
 
@@ -410,6 +413,12 @@ struct AST_string_value {
 struct AST_integer_value {
   AST_expression expression;
   mpz_t value;
+};
+
+struct AST_incomplete_block_unknown {
+  AST_expression expression;
+  AST_block_unknown* block;
+  enum AST_node_type target_type;
 };
 
 ////// Operation //////
@@ -495,16 +504,17 @@ static_assert(offsetof(AST_block, ast) == 0, "AST_block::ast must be the first m
 static_assert(offsetof(AST_block_unknown, block) == 0, "AST_block_unknown::block must be the first member!");
 static_assert(offsetof(AST_block_declarative, block) == 0, "AST_block_declarative::block must be the first member!");
 static_assert(offsetof(AST_block_module, block_declarative) == 0, "AST_block_module::block_declarative must be the first member!");
-static_assert(offsetof(AST_block_code, block) == 0, "AST_block_code::block must be the first member!");
+static_assert(offsetof(AST_block_code, block_declarative) == 0, "AST_block_code::block_declarative must be the first member!");
 static_assert(offsetof(AST_block_dataflow, block) == 0, "AST_block_dataflow::block must be the first member!");
 static_assert(offsetof(AST_block_struct_type, block_declarative) == 0, "AST_block_struct_type::block_declarative must be the first member!");
-static_assert(offsetof(AST_block_struct_value, block) == 0, "AST_block_struct_value::block must be the first member!");
+static_assert(offsetof(AST_block_struct_value, block_declarative) == 0, "AST_block_struct_value::block_declarative must be the first member!");
 static_assert(offsetof(AST_expression, ast) == 0, "AST_expression::ast must be the first member!");
 static_assert(offsetof(AST_named_constant, expression) == 0, "AST_named_constant::expression must be the first member!");
 static_assert(offsetof(AST_struct_type, expression) == 0, "AST_struct_type::expression must be the first member!");
 static_assert(offsetof(AST_struct_value, expression) == 0, "AST_struct_value::expression must be the first member!");
 static_assert(offsetof(AST_string_value, expression) == 0, "AST_string_value::expression must be the first member!");
 static_assert(offsetof(AST_integer_value, expression) == 0, "AST_integer_value::expression must be the first member!");
+static_assert(offsetof(AST_incomplete_block_unknown, expression) == 0, "AST_incomplete_block_unknown::expression must be the first member!");
 static_assert(offsetof(AST_operator, expression) == 0, "AST_operator::expression must be the first member!");
 static_assert(offsetof(AST_operator_unary, operator) == 0, "AST_operator_unary::operator must be the first member!");
 static_assert(offsetof(AST_op_copy, operator_unary) == 0, "AST_op_copy::operator_unary must be the first member!");

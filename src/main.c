@@ -15,7 +15,7 @@ int main(int argc, char* argv[]){
   // print_token(&lexer.block.super, 0);
   struct parser parser = {0};
   if(!parse(&lexer, &parser))
-     return 2;
+    return 2;
   lex_destroy(&lexer);
   print_ast_tree(parser.ast, 0);
   return 0;

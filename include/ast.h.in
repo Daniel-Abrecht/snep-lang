@@ -129,7 +129,7 @@ struct AST_block_module {
 };
 
 struct AST_block_code {
-  AST_block_declarative block;
+  AST_block_declarative block_declarative;
   dpa_u_list(AST_statement*) statement;
   bool is_stackful;
 };
@@ -143,9 +143,8 @@ struct AST_block_struct_type {
 };
 
 struct AST_block_struct_value {
-  AST_block block;
+  AST_block_declarative block_declarative;
 };
-
 
 ////// Expression //////
 
@@ -179,6 +178,12 @@ struct AST_string_value {
 struct AST_integer_value {
   AST_expression expression;
   mpz_t value;
+};
+
+struct AST_incomplete_block_unknown {
+  AST_expression expression;
+  AST_block_unknown* block;
+  enum AST_node_type target_type;
 };
 
 ////// Operation //////
