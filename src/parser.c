@@ -13,7 +13,6 @@ static void* AST_new_g(enum AST_node_type type, AST_AST* parent){
 }
 #define AST_new(NAME, parent) (AST_##NAME*)AST_new_g(AST_T_##NAME, parent)
 
-
 static inline bool token_is_identifier(const struct token*restrict token, dpa_u_a_bo_unique_t bo){
   if(token->type != TOKEN_IDENTIFIER)
     return false;
@@ -28,10 +27,12 @@ static inline bool token_is_operator(const struct token*restrict token, dpa_u_a_
 
 
 
+#define MAX_PRECEDENCE 0x7FFF
+
 struct operator_parser_meta {
   // 0 is reserved for none. A prefix has no left precedence, a suffix no right precedence.
   // The first bit is used for the direction in case of same precedence, odd numbers are right to left.
-  unsigned precedence[2];
+  int16_t precedence[2];
   enum AST_node_type ast_type;
 };
 
@@ -323,7 +324,7 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
   AST_op_nothing root = {
     .operator_unary.operator.expression = {
       .ast.type = AST_T_op_nothing,
-      .precedence = INT_MAX,
+      .precedence = MAX_PRECEDENCE,
     },
   };
   AST_expr_terminator terminator = {
@@ -353,7 +354,6 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
       backtrack_i = 0;
     }
     AST_expression* value = 0;
-    bool maybe_function_call = false;
     switch(t[0]->type){
       case TOKEN_BLOCK: {
         int tmp = 0;
@@ -363,7 +363,7 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
             struct token** tokens = dpa_u_list_data(&b->token_list);
             size_t size = dpa_u_list_length(&b->token_list);
             value = parse_expression(tokens, tokens+size, scope_node);
-            maybe_function_call = true;
+            value->is_parentesized = true;
           } break;
           case TOKEN_BLOCK_BRACKET: { // []
             // TODO: handle empty contents, used in array types of unknown size

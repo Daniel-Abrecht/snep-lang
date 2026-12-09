@@ -389,7 +389,12 @@ struct AST_block_struct_value {
 abstract struct AST_expression {
   AST_AST ast;
   union {
-    int precedence; // Only used when constructing the AST
+    struct {
+      int precedence : 16; // Only used when constructing the expression in parse_expression
+      // Indicates if the expression was parenthesized. Some expressions,
+      // like function types ({}<={}) need that information for the AST type inference and fixup phase
+      bool is_parentesized : 1;
+    };
   };
 };
 
