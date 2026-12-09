@@ -86,7 +86,10 @@ enum visibility {
 
 struct scope {
   related AST_AST* parent_scope;
-  MAP(dpa_u_a_bo_unique_t, AST_AST*) map;
+  related AST_AST* last; // last child node. First one is simply last->next
+  // Sibblings all have the same parent scope
+  related AST_AST* next; // last entry points to first one again.
+  related MAP(dpa_u_a_bo_unique_t, AST_AST*) map;
 };
 
 ////// Statement //////
@@ -113,15 +116,15 @@ abstract struct AST_block {
   AST_AST ast;
 };
 
-struct AST_block_unknown {
-  AST_block block;
-  dpa_u_list(struct token*) token_list;
-};
-
 abstract struct AST_block_declarative {
   AST_block block;
   struct scope scope;
   dpa_u_list(AST_statement*) declarations;
+};
+
+struct AST_block_unknown {
+  AST_block_declarative block_declarative;
+  dpa_u_list(struct token*) token_list;
 };
 
 struct AST_block_module {
@@ -180,7 +183,7 @@ struct AST_integer_value {
   mpz_t value;
 };
 
-struct AST_incomplete_block_unknown {
+struct AST_incomplete_block {
   AST_expression expression;
   AST_block_unknown* block;
   enum AST_node_type target_type;
@@ -295,10 +298,16 @@ bool AST_IT_next(AST_IT*restrict ast);
 void print_ast_tree(const AST_AST* ast, int indent);
 void print_ast_node(const AST_AST* ast, int indent);
 
-static inline struct scope* AST_get_scope(AST_AST* ast){
+inline struct scope* AST_get_scope(AST_AST* ast){
   if(AST_is(ast->type, block_declarative))
     return &dpa_u_container_of(ast, AST_block_declarative, block.ast)->scope;
   return 0;
+}
+
+inline AST_AST* scope_get_next(struct scope* s){
+  if(!s->last)
+    return 0;
+  return AST_get_scope(s->last)->next;
 }
 
 extern const struct AST_M_type ast_type_meta[];

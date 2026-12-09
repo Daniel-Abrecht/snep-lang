@@ -83,10 +83,10 @@ enum AST_node_type {
   AST_T_statement_expression = 1,
   AST_E_statement_expression = 1,
   AST_S_block = 2,
+  AST_S_block_declarative = 2,
   AST_S_block_unknown = 2,
   AST_T_block_unknown = 2,
   AST_E_block_unknown = 2,
-  AST_S_block_declarative = 3,
   AST_S_block_module = 3,
   AST_T_block_module = 3,
   AST_E_block_module = 3,
@@ -120,9 +120,9 @@ enum AST_node_type {
   AST_S_integer_value = 12,
   AST_T_integer_value = 12,
   AST_E_integer_value = 12,
-  AST_S_incomplete_block_unknown = 13,
-  AST_T_incomplete_block_unknown = 13,
-  AST_E_incomplete_block_unknown = 13,
+  AST_S_incomplete_block = 13,
+  AST_T_incomplete_block = 13,
+  AST_E_incomplete_block = 13,
   AST_S_operator = 14,
   AST_S_operator_unary = 14,
   AST_S_op_copy = 14,
@@ -248,8 +248,8 @@ typedef struct AST_statement AST_statement;
 typedef struct AST_declaration AST_declaration;
 typedef struct AST_statement_expression AST_statement_expression;
 typedef struct AST_block AST_block;
-typedef struct AST_block_unknown AST_block_unknown;
 typedef struct AST_block_declarative AST_block_declarative;
+typedef struct AST_block_unknown AST_block_unknown;
 typedef struct AST_block_module AST_block_module;
 typedef struct AST_block_code AST_block_code;
 typedef struct AST_block_struct_type AST_block_struct_type;
@@ -261,7 +261,7 @@ typedef struct AST_struct_type AST_struct_type;
 typedef struct AST_struct_value AST_struct_value;
 typedef struct AST_string_value AST_string_value;
 typedef struct AST_integer_value AST_integer_value;
-typedef struct AST_incomplete_block_unknown AST_incomplete_block_unknown;
+typedef struct AST_incomplete_block AST_incomplete_block;
 typedef struct AST_operator AST_operator;
 typedef struct AST_operator_unary AST_operator_unary;
 typedef struct AST_op_copy AST_op_copy;
@@ -321,7 +321,10 @@ enum visibility {
 
 struct scope {
   related AST_AST* parent_scope;
-  MAP(dpa_u_a_bo_unique_t, AST_AST*) map;
+  related AST_AST* last; // last child node. First one is simply last->next
+  // Sibblings all have the same parent scope
+  related AST_AST* next; // last entry points to first one again.
+  related MAP(dpa_u_a_bo_unique_t, AST_AST*) map;
 };
 
 ////// Statement //////
@@ -348,15 +351,15 @@ abstract struct AST_block {
   AST_AST ast;
 };
 
-struct AST_block_unknown {
-  AST_block block;
-  dpa_u_list(struct token*) token_list;
-};
-
 abstract struct AST_block_declarative {
   AST_block block;
   struct scope scope;
   dpa_u_list(AST_statement*) declarations;
+};
+
+struct AST_block_unknown {
+  AST_block_declarative block_declarative;
+  dpa_u_list(struct token*) token_list;
 };
 
 struct AST_block_module {
@@ -415,7 +418,7 @@ struct AST_integer_value {
   mpz_t value;
 };
 
-struct AST_incomplete_block_unknown {
+struct AST_incomplete_block {
   AST_expression expression;
   AST_block_unknown* block;
   enum AST_node_type target_type;
@@ -501,8 +504,8 @@ static_assert(offsetof(AST_statement, ast) == 0, "AST_statement::ast must be the
 static_assert(offsetof(AST_statement_expression, ast) == 0, "AST_statement_expression::ast must be the first member!");
 static_assert(offsetof(AST_declaration, statement) == 0, "AST_declaration::statement must be the first member!");
 static_assert(offsetof(AST_block, ast) == 0, "AST_block::ast must be the first member!");
-static_assert(offsetof(AST_block_unknown, block) == 0, "AST_block_unknown::block must be the first member!");
 static_assert(offsetof(AST_block_declarative, block) == 0, "AST_block_declarative::block must be the first member!");
+static_assert(offsetof(AST_block_unknown, block_declarative) == 0, "AST_block_unknown::block_declarative must be the first member!");
 static_assert(offsetof(AST_block_module, block_declarative) == 0, "AST_block_module::block_declarative must be the first member!");
 static_assert(offsetof(AST_block_code, block_declarative) == 0, "AST_block_code::block_declarative must be the first member!");
 static_assert(offsetof(AST_block_dataflow, block) == 0, "AST_block_dataflow::block must be the first member!");
@@ -514,7 +517,7 @@ static_assert(offsetof(AST_struct_type, expression) == 0, "AST_struct_type::expr
 static_assert(offsetof(AST_struct_value, expression) == 0, "AST_struct_value::expression must be the first member!");
 static_assert(offsetof(AST_string_value, expression) == 0, "AST_string_value::expression must be the first member!");
 static_assert(offsetof(AST_integer_value, expression) == 0, "AST_integer_value::expression must be the first member!");
-static_assert(offsetof(AST_incomplete_block_unknown, expression) == 0, "AST_incomplete_block_unknown::expression must be the first member!");
+static_assert(offsetof(AST_incomplete_block, expression) == 0, "AST_incomplete_block::expression must be the first member!");
 static_assert(offsetof(AST_operator, expression) == 0, "AST_operator::expression must be the first member!");
 static_assert(offsetof(AST_operator_unary, operator) == 0, "AST_operator_unary::operator must be the first member!");
 static_assert(offsetof(AST_op_copy, operator_unary) == 0, "AST_op_copy::operator_unary must be the first member!");
@@ -592,10 +595,16 @@ bool AST_IT_next(AST_IT*restrict ast);
 void print_ast_tree(const AST_AST* ast, int indent);
 void print_ast_node(const AST_AST* ast, int indent);
 
-static inline struct scope* AST_get_scope(AST_AST* ast){
+inline struct scope* AST_get_scope(AST_AST* ast){
   if(AST_is(ast->type, block_declarative))
     return &dpa_u_container_of(ast, AST_block_declarative, block.ast)->scope;
   return 0;
+}
+
+inline AST_AST* scope_get_next(struct scope* s){
+  if(!s->last)
+    return 0;
+  return AST_get_scope(s->last)->next;
 }
 
 extern const struct AST_M_type ast_type_meta[];

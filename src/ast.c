@@ -2,6 +2,9 @@
 #include <tokenizer.h>
 #include <dpa/utils/bo.h>
 
+extern struct scope* AST_get_scope(AST_AST* ast);
+extern AST_AST* scope_get_next(struct scope* s);
+
 bool AST_IT_next(AST_IT*restrict it){
   if(!it) return false;
 next:
@@ -115,6 +118,11 @@ void print_ast_node(const AST_AST* ast, int indent){
       dpa_u_bo_t bo = dpa_u_to_bo(((AST_string_value*)ast)->value);
       printf(" `%.*s`", (int)bo.size, (char*)bo.data);
     } break;
+    case AST_T_incomplete_block: {
+      const AST_incomplete_block* ib = dpa_u_container_of(ast, const AST_incomplete_block, expression.ast);
+      if(ib->target_type)
+        printf(" as %s", ast_type_meta[ib->target_type].name);
+    } break;
     default: break;
   }
   puts("");
@@ -182,7 +190,7 @@ void print_ast_tree_sub(const AST_AST* ast, int indent, enum ast_it_flags flags)
       if(ast != it.node[0]->parent)
         printf("\x1B[31m%*s.parent = %p but expected %p\x1B[0m\n", indent+steps+2, "", (void*)it.node[0]->parent, (void*)ast);
     }else{
-      printf("-> %s (%p)\n", ast_type_meta[it.node[0]->type].name, (void*)*it.node);
+      printf("*%s (%p)\n", ast_type_meta[it.node[0]->type].name, (void*)*it.node);
     }
   }
 }

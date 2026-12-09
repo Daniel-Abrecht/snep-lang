@@ -312,6 +312,7 @@ void insert_node_by_precedence(
 }
 
 AST_expression* parse_expression(struct token** start, struct token** end, AST_AST* scope_node){
+  struct scope* scope = AST_get_scope(scope_node);
   // Note: currently, we need to backtrack at most once, if an infix operator or EOF follows an infix operator
   // We only handle that special case
   int backtrack_i = 0;
@@ -387,11 +388,20 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
             if(0) case TOKEN_BLOCK_BRACE_VALUE: tmp = AST_T_block_struct_value;
             // if(0) case TOKEN_BLOCK_BRACE_TEMPLATE: {}
             AST_block_unknown* ub = AST_new(block_unknown, 0);
-            AST_incomplete_block_unknown* iub = AST_new(incomplete_block_unknown, 0);
+            AST_incomplete_block* iub = AST_new(incomplete_block, 0);
             iub->block = ub;
-            ub->block.ast.parent = &iub->expression.ast;
+            ub->block_declarative.block.ast.parent = &iub->expression.ast;
             iub->target_type = tmp;
             value = &iub->expression;
+            ub->block_declarative.scope.parent_scope = scope_node;
+            if(!scope->last){
+              ub->block_declarative.scope.next = &ub->block_declarative.block.ast;
+            }else{
+              struct scope* last_scope = AST_get_scope(scope->last);
+              ub->block_declarative.scope.next = last_scope->next;
+              last_scope->next = &ub->block_declarative.block.ast;
+            }
+            scope->last = &ub->block_declarative.block.ast;
           } break;
         }
       }; break;
@@ -616,7 +626,7 @@ AST_block* parse_block_declarative(AST_block_unknown* ub, enum AST_node_type typ
   }else if(AST_is(type, block_struct_type)){
     b = calloc(1, sizeof(AST_block_struct_type));
   }else return 0;
-  b->block.ast.parent = ub->block.ast.parent;
+  b->block.ast.parent = ub->block_declarative.block.ast.parent;
   struct scope* scope = AST_get_scope(&b->block.ast);
   for(AST_AST* it=b->block.ast.parent; it; it=it->parent){
     if(!AST_get_scope(it))
@@ -640,13 +650,13 @@ AST_block* parse_block_declarative(AST_block_unknown* ub, enum AST_node_type typ
     }
     dpa_u_list_append(&b->declarations, 1, &s);
   }
-  AST_replace(&ub->block.ast, &b->block.ast);
+  AST_replace(&ub->block_declarative.block.ast, &b->block.ast);
   return &b->block;
 }
 
 bool parse(struct lexer* lex, struct parser* result){
   AST_block_unknown block = {
-    .block.ast.type = AST_T_block_unknown,
+    .block_declarative.block.ast.type = AST_T_block_unknown,
   };
   dpa_u_list_swap(&block.token_list, &lex->block.token_list);
   AST_block* module_block = parse_block_declarative(&block, AST_T_block_module);
