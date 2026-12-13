@@ -77,6 +77,12 @@ abstract struct AST_AST {
   related AST_AST* parent;
 };
 
+enum classifier {
+  CLASSIFIER_TYPE,
+  CLASSIFIER_MODIFIER,
+//  CLASSIFIER_VALUE,
+};
+
 enum visibility {
   VISIBILITY_EXTERNAL = 1,
   VISIBILITY_GLOBAL,
@@ -103,10 +109,16 @@ struct AST_statement_expression {
   AST_expression* expression;
 };
 
+struct declaration_specifier {
+  enum visibility visibility : 8;
+  unsigned is_inline : 1;
+};
+
 struct AST_declaration { // Note: also used for definitions. Definitions have a value.
   AST_statement statement;
   dpa_u_a_bo_unique_t name;
   AST_expression* expression;
+  struct declaration_specifier specifier;
 };
 
 
@@ -186,6 +198,15 @@ struct AST_string_value {
 struct AST_integer_value {
   AST_expression expression;
   mpz_t value;
+};
+
+struct AST_classifier {
+  AST_expression expression;
+  enum classifier classifier;
+};
+
+struct AST_entity_unknown {
+  AST_expression expression;
 };
 
 struct AST_incomplete_block {

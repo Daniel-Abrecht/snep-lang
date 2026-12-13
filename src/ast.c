@@ -118,6 +118,15 @@ void print_ast_node(const AST_AST* ast, int indent){
       dpa_u_bo_t bo = dpa_u_to_bo(((AST_string_value*)ast)->value);
       printf(" `%.*s`", (int)bo.size, (char*)bo.data);
     } break;
+    case AST_T_classifier: {
+      AST_classifier* classifier = (AST_classifier*)ast;
+      const char* s = 0;
+      switch(classifier->classifier){
+        case CLASSIFIER_TYPE    : s = "type"; break;
+        case CLASSIFIER_MODIFIER: s = "modifier"; break;
+      }
+      printf(" %s", s);
+    } break;
     case AST_T_incomplete_block: {
       const AST_incomplete_block* ib = dpa_u_container_of(ast, const AST_incomplete_block, expression.ast);
       if(ib->target_type)

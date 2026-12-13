@@ -77,10 +77,8 @@ struct token_integer {
   X(("type"), TYPE) \
   X(("struct"), STRUCT) \
   X(("union"), UNION) \
-  X(("int"), INT) \
   X(("signed"), SIGNED) \
   X(("unsigned"), UNSIGNED) \
-  X(("float"), FLOAT) \
   X(("namespace"), NAMESPACE) \
   X(("inline"), INLINE) \
   X(("extern"), EXTERN) \

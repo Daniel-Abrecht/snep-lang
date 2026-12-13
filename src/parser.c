@@ -11,7 +11,13 @@ static void* AST_new_g(enum AST_node_type type, AST_AST* parent){
   ast->parent = parent;
   return ast;
 }
-#define AST_new(NAME, parent) (AST_##NAME*)AST_new_g(AST_T_##NAME, parent)
+#define AST_new(NAME, parent) ((AST_##NAME*)AST_new_g(AST_T_##NAME, parent))
+
+static inline bool token_is_keyword(const struct token*restrict token, dpa_u_a_bo_unique_t bo){
+  if(token->type != TOKEN_KEYWORD)
+    return false;
+  return dpa_u_bo_is_equal(((const struct token_string*)token)->value, bo);
+}
 
 static inline bool token_is_identifier(const struct token*restrict token, dpa_u_a_bo_unique_t bo){
   if(token->type != TOKEN_IDENTIFIER)
@@ -363,6 +369,10 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
             struct token** tokens = dpa_u_list_data(&b->token_list);
             size_t size = dpa_u_list_length(&b->token_list);
             value = parse_expression(tokens, tokens+size, scope_node);
+            if(!value){
+              fprintf(stderr, "Failed to parse exprerssion\n");
+              exit(99);
+            }
             value->is_parentesized = true;
           } break;
           case TOKEN_BLOCK_BRACKET: { // []
@@ -505,7 +515,23 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
           exit(99);
           op_found:;
         }else{ // It's a keyword
-          
+          int tmp=0;
+          switch(ts->id){
+            {
+              if(0) case KW_TYPE: tmp = CLASSIFIER_TYPE;
+              if(0) case KW_MODIFIER: tmp = CLASSIFIER_MODIFIER;
+              AST_classifier* classifier = AST_new(classifier, 0);
+              classifier->classifier = tmp;
+              value = &classifier->expression;
+            } break;
+            case TOKEN_OP_QUESTION_MARK: {
+              value = &AST_new(entity_unknown, 0)->expression;
+            } break;
+            default: {
+              fprintf(stderr, "Keyword not allowed here.\n");
+              exit(99);
+            }
+          }
         }
       }; break;
     }
@@ -551,27 +577,46 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
   return bottom;
 }
 
+// struct declaration_specifier
+
+bool parse_declaration_specifier(struct token*** pit, struct token** end, struct declaration_specifier* ret){
+  struct declaration_specifier s = {0};
+  struct token** it = *pit;
+  for(; it<end; it++){
+    if(token_is_keyword(it[0], KW(KW_EXTERN))){
+      if(s.visibility) goto error;
+      s.visibility = VISIBILITY_EXTERNAL;
+    }else if(token_is_keyword(it[0], KW(KW_GLOBAL))){
+      if(s.visibility) goto error;
+      s.visibility = VISIBILITY_GLOBAL;
+    }else if(token_is_keyword(it[0], KW(KW_MODULE))){
+      if(s.visibility) goto error;
+      s.visibility = VISIBILITY_MODULE;
+    }else if(token_is_keyword(it[0], KW(KW_LOCAL))){
+      if(s.visibility) goto error;
+      s.visibility = VISIBILITY_LOCAL;
+    }else if(token_is_keyword(it[0], KW(KW_INLINE))){
+      if(s.is_inline) goto error;
+      s.is_inline = true;
+    }else break;
+  }
+  *pit = it;
+  *ret = s;
+  return true;
+error:
+  fprintf(stderr, "invalid or dublicate declaration specifiers\n");
+  return false;
+}
+
 AST_statement* parse_declaration(struct token*** pit, struct token** end, AST_block_declarative* b){
   const enum AST_node_type type = b->block.ast.type;
   struct token** it = *pit;
-  enum visibility visibility = 0;
-  if(token_is_identifier(it[0], KW(KW_EXTERN))){
-    visibility = VISIBILITY_EXTERNAL;
-    it++;
-  }else if(token_is_identifier(it[0], KW(KW_GLOBAL))){
-    visibility = VISIBILITY_GLOBAL;
-    it++;
-  }else if(token_is_identifier(it[0], KW(KW_MODULE))){
-    visibility = VISIBILITY_MODULE;
-    it++;
-  }else if(token_is_identifier(it[0], KW(KW_LOCAL))){
-    visibility = VISIBILITY_LOCAL;
-    it++;
-  }else{
-    if(AST_is(type, block_code)) // Visibility is mandatory in a code block
-      return 0;
-  }
-  if(AST_is(type, block_struct_type) && visibility)
+  struct declaration_specifier s = {0};
+  if(!parse_declaration_specifier(&it, end, &s))
+    return 0;
+  if(AST_is(type, block_code) && !s.visibility)
+    return 0; // Visibility is mandatory in a code block
+  if(AST_is(type, block_struct_type) && s.visibility)
     return 0; // Declarations in a struct mustn't have a visibility specified
   if(end-it < 3)
     return 0;
@@ -589,12 +634,16 @@ AST_statement* parse_declaration(struct token*** pit, struct token** end, AST_bl
   }
   return 0;
 found:;
+  AST_expression* expr = parse_expression(expr_start, it, &b->block.ast);
+  if(!expr)
+    return 0;
   AST_declaration* dec = calloc(1, sizeof(AST_declaration));
   dec->statement.ast.type = AST_T_declaration;
   dec->statement.ast.parent = &b->block.ast;
   dec->name = name;
-  dec->expression = parse_expression(expr_start, it, &b->block.ast);
-  dec->expression->ast.parent = &dec->statement.ast;
+  dec->expression = expr;
+  expr->ast.parent = &dec->statement.ast;
+  dec->specifier = s;
   *pit = it + consume_delimiter;
   return &dec->statement;
 }

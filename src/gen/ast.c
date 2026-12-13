@@ -394,6 +394,34 @@ const struct AST_M_type ast_type_meta[] = {
     .children_count = 1,
     .size = sizeof(AST_integer_value),
   },
+  [AST_T_classifier] = {
+    .name = "classifier",
+    .children = (const struct AST_M_field[]){
+      {
+        .name = "expression.ast.parent",
+        .offset = offsetof(AST_classifier, expression.ast.parent),
+        .count = 1,
+        .type = E_AST_M_member,
+        .is_child = 0,
+      },
+    },
+    .children_count = 1,
+    .size = sizeof(AST_classifier),
+  },
+  [AST_T_entity_unknown] = {
+    .name = "entity_unknown",
+    .children = (const struct AST_M_field[]){
+      {
+        .name = "expression.ast.parent",
+        .offset = offsetof(AST_entity_unknown, expression.ast.parent),
+        .count = 1,
+        .type = E_AST_M_member,
+        .is_child = 0,
+      },
+    },
+    .children_count = 1,
+    .size = sizeof(AST_entity_unknown),
+  },
   [AST_T_incomplete_block] = {
     .name = "incomplete_block",
     .children = (const struct AST_M_field[]){
