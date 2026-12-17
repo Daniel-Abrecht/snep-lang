@@ -318,6 +318,69 @@ void insert_node_by_precedence(
   exit(99);
 }
 
+static bool is_numeric_operator(enum AST_node_type t){
+  switch(t){
+    // unary
+    case AST_T_op_negate:
+    case AST_T_op_invert:
+    // binary
+    case AST_T_op_minus:
+    case AST_T_op_plus:
+    case AST_T_op_multiply:
+    case AST_T_op_divide:
+    case AST_T_op_reminder:
+    case AST_T_op_divide_reminder:
+    case AST_T_op_power:
+    case AST_T_op_bitshift_left:
+    case AST_T_op_bitshift_right:
+    case AST_T_op_binary_and:
+    case AST_T_op_binary_or:
+    case AST_T_op_binary_xor:
+      return true;
+    default: return false;
+  }
+}
+
+static bool is_boolean_operator(enum AST_node_type t){
+  switch(t){
+    // unary
+    case AST_T_op_not:
+    // binary
+    case AST_T_op_logic_and:
+    case AST_T_op_logic_or:
+    case AST_T_op_equal:
+    case AST_T_op_not_equal:
+    case AST_T_op_less_than:
+    case AST_T_op_less_than_equal:
+    case AST_T_op_greater_than:
+    case AST_T_op_greater_than_equal:
+      return true;
+    default: return false;
+  }
+}
+
+void infer_initial_expression_type(AST_expression* expr){
+  expr->result_type.is_resolved = false;
+  expr->result_type.inference.inference_flags = VRIF_ALL_MASK;
+  // TODO: also fill in parent_input_type in child nodes. a * b -> numeric * numeric -> numeric
+  if(is_numeric_operator(expr->ast.type)){ // numeric -> numeric
+    expr->result_type.inference.inference_flags = VRIF_VALUE_NUMERIC_MASK;
+  }else if(expr->ast.type == AST_T_op_less_than_equal){
+    // (a <= b) could be a boolean operation or a function type
+    expr->result_type.inference.inference_flags = VRIF_VALUE_IS_INTEGER | VRIF_TYPE_IS_ROUTINE;
+  }else if(is_boolean_operator(expr->ast.type)){ // NUMERIC|pointer -> boolean
+    expr->result_type.is_resolved = true;
+    // expr->result_type.resolved.type = &primitive_type_boolean;
+  }
+  // TODO: handle other operators
+  // a. -> pointer -> VALUE | TYPE
+  // a' -> TYPE -> pointer type
+  // a& -> VALUE -> pointer
+  // a@ -> meta object
+  // a.b -> VALUE -> VALUE (unless value is meta object, then it could be a type!)
+  // a[b]: this one is rather complicated, actually
+}
+
 AST_expression* parse_expression(struct token** start, struct token** end, AST_AST* scope_node){
   struct scope* scope = AST_get_scope(scope_node);
   // Note: currently, we need to backtrack at most once, if an infix operator or EOF follows an infix operator

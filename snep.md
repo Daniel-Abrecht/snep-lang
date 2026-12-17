@@ -60,7 +60,7 @@ interfaces.
 |  11,8 LR |  `<<` | infix | left bitshift | numeric value, numeric value |
 |          |  `>>` | infix | right bitshift | numeric value, numeric value |
 |    12 LR |   `&` | infix | bitwise and | numeric value, numeric value |
-|          |   `|` | infix | bitwise or | numeric value, numeric value |
+|          |   `\|` | infix | bitwise or | numeric value, numeric value |
 |          |   `^` | infix | bitwise xor | numeric value, numeric value |
 |    13 LR |   `<` | infix | less than | numeric value, numeric value |
 |          |   `>` | infix | greater than | numeric value, numeric value |
@@ -71,7 +71,7 @@ interfaces.
 |    16 LR |  `==` | infix | equal | value or type, value or type |
 |          |  `!=` | infix | not equal | value, value |
 |    17 LR |  `&&` | infix | logic and | boolean value, boolean value |
-|    18 LR |  `||` | infix | logic or | boolean value, boolean value |
+|    18 LR |  `\|\|` | infix | logic or | boolean value, boolean value |
 | 4, 19 RL |   `=` | infix | assignment | pointer, value |
 | 20, 5 RL |  `as` | infix | Final cast | value or type, type |
 
@@ -89,6 +89,36 @@ The constraint access operator `#` only exists to make it easier to describe thi
 specification. A real compiler shouldn't implement it. See also the section [metadata](#metadata) for why no reflection
 is intended for constraints.
 
+## Other expressions
+
+### Match expressions
+
+A match expression searches a matching value or type among a set of match target, evaluates the corresponding expression,
+and returns its result. Here is an example of what the syntax looks like:
+```
+(expr => match_target -> expr; match_target -> expr; ? -> expr)
+```
+The parentheses are mandatory for match expressions.
+
+The `?` matches any type or value not matched by any of the other match targets. If there is no `?` match target, and
+the value to match is not a compile time constant, all possible values must be matched exhaustively.
+
+The match targets and the value to match must share a type, they are subject to type inference and implicit
+type conversion rules. If the thing to be matched is a type, then the things to match against must also be types.
+
+Multiple match targets can be specified delimited using a `,` for when multiple types or values are to match the same
+result expression. If the expression to be matched is an integer, the match targets can also be integer ranges.
+
+If the match targets are all boolean values, the expression shall be converted to a boolean, this is an exception to
+the usual implicit type conversion rule. It allows expressions such as this one:
+```
+(10 => true -> 1; false -> 2) /* the result is 1 */
+```
+
+As a shorter and simpler way to do this, the following shortcut notation is allowed for matching booleans:
+```
+(expr => expr else expr)
+```
 
 # Declararions, definitions, named constants and values
 

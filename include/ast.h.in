@@ -80,7 +80,7 @@ abstract struct AST_AST {
 enum classifier {
   CLASSIFIER_TYPE,
   CLASSIFIER_MODIFIER,
-//  CLASSIFIER_VALUE,
+  CLASSIFIER_VALUE,
 };
 
 enum visibility {
@@ -96,6 +96,52 @@ struct scope {
   // Sibblings all have the same parent scope
   related AST_AST* next; // last entry points to first one again.
   related MAP(dpa_u_a_bo_unique_t, AST_AST*) map;
+};
+
+enum base_type {
+  BT_ROUTINE  = 0,
+  BT_POINTER  = 1,
+  BT_INTEGER  = 2,
+  BT_FLOAT    = 3,
+  BT_RANGE    = 4,
+  BT_ARRAY    = 5,
+  BT_OBJECT   = 6,
+};
+
+enum valueish_type_inference_flags {
+  VRIF_VALUE_IS_ROUTINE   = 1<<(0+BT_ROUTINE ),
+  VRIF_VALUE_IS_POINTER   = 1<<(0+BT_POINTER ),
+  VRIF_VALUE_IS_INTEGER   = 1<<(0+BT_INTEGER ),
+  VRIF_VALUE_IS_FLOAT     = 1<<(0+BT_FLOAT   ),
+  VRIF_VALUE_NUMERIC_MASK = VRIF_VALUE_IS_INTEGER | VRIF_VALUE_IS_FLOAT,
+  VRIF_VALUE_IS_RANGE     = 1<<(0+BT_RANGE   ),
+  VRIF_VALUE_IS_ARRAY     = 1<<(0+BT_ARRAY   ),
+  VRIF_VALUE_IS_OBJECT    = 1<<(0+BT_OBJECT  ),
+  VRIF_VALUE_MASK         = ((1<<7)-1)<<0,
+  VRIF_TYPE_IS_ROUTINE    = 1<<(7+BT_ROUTINE ),
+  VRIF_TYPE_IS_POINTER    = 1<<(7+BT_POINTER ),
+  VRIF_TYPE_IS_INTEGER    = 1<<(7+BT_INTEGER ),
+  VRIF_TYPE_IS_FLOAT      = 1<<(7+BT_FLOAT   ),
+  VRIF_TYPE_NUMERIC_MASK  = VRIF_TYPE_IS_INTEGER | VRIF_TYPE_IS_FLOAT,
+  VRIF_TYPE_IS_RANGE      = 1<<(7+BT_RANGE   ),
+  VRIF_TYPE_IS_ARRAY      = 1<<(7+BT_ARRAY   ),
+  VRIF_TYPE_IS_OBJECT     = 1<<(7+BT_OBJECT  ),
+  VRIF_TYPE_MASK          = ((1<<7)-1)<<7,
+  VRIF_CLASSIFIER_MASK    = 0<<14,
+  VRIF_MODIFIER_MASK      = 0<<15,
+  VRIF_ALL_MASK           = (0<<16)-1,
+};
+
+struct valueish_type {
+  bool is_resolved;
+  union {
+    struct {
+      int inference_flags;
+    } inference;
+    struct {
+      void* todo;
+    } resolved;
+  };
 };
 
 ////// Statement //////
@@ -173,6 +219,8 @@ abstract struct AST_expression {
       bool is_parentesized : 1;
     };
   };
+  struct valueish_type parent_input_type;
+  struct valueish_type result_type;
 };
 
 struct AST_named_constant {
