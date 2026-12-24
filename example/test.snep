@@ -21,7 +21,7 @@ main = ({}<={}) {
     max = 10;
   }&;
   while(co.continuation){
-    co.continuation.();
+    co.continuation. {};
     print(co.index);
   }
 };

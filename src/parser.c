@@ -3,15 +3,18 @@
 #include <ast.h>
 #include <dpa/utils/map.h>
 
-static void* AST_new_g(enum AST_node_type type, AST_AST* parent){
+static void* AST_new_g(enum AST_node_type type){
   const AST_M_type*const restrict ast_meta = &ast_type_meta[type];
   // fprintf(stderr, "type: %d size: %d\n", type, ast_meta->size);
   AST_AST* ast = calloc(1, ast_meta->size);
   ast->type = type;
-  ast->parent = parent;
+  if(AST_is(type, expression)){
+    AST_expression* expression = dpa_u_container_of(ast, AST_expression, ast);
+    expression->result_type.inference.inference_flags = VRIF_ALL_MASK;
+  }
   return ast;
 }
-#define AST_new(NAME, parent) ((AST_##NAME*)AST_new_g(AST_T_##NAME, parent))
+#define AST_new(NAME) ((AST_##NAME*)AST_new_g(AST_T_##NAME))
 
 static inline bool token_is_keyword(const struct token*restrict token, dpa_u_a_bo_unique_t bo){
   if(token->type != TOKEN_KEYWORD)
@@ -359,26 +362,203 @@ static bool is_boolean_operator(enum AST_node_type t){
   }
 }
 
-void infer_initial_expression_type(AST_expression* expr){
-  expr->result_type.is_resolved = false;
-  expr->result_type.inference.inference_flags = VRIF_ALL_MASK;
-  // TODO: also fill in parent_input_type in child nodes. a * b -> numeric * numeric -> numeric
-  if(is_numeric_operator(expr->ast.type)){ // numeric -> numeric
-    expr->result_type.inference.inference_flags = VRIF_VALUE_NUMERIC_MASK;
-  }else if(expr->ast.type == AST_T_op_less_than_equal){
-    // (a <= b) could be a boolean operation or a function type
-    expr->result_type.inference.inference_flags = VRIF_VALUE_IS_INTEGER | VRIF_TYPE_IS_ROUTINE;
-  }else if(is_boolean_operator(expr->ast.type)){ // NUMERIC|pointer -> boolean
-    expr->result_type.is_resolved = true;
-    // expr->result_type.resolved.type = &primitive_type_boolean;
+int expression_get_inference_flags(AST_expression* expr){
+  if(expr->result_type.is_resolved){
+    // TODO
+    return VRIF_ALL_MASK;
+  }else{
+    return expr->result_type.inference.inference_flags;
   }
-  // TODO: handle other operators
-  // a. -> pointer -> VALUE | TYPE
-  // a' -> TYPE -> pointer type
-  // a& -> VALUE -> pointer
-  // a@ -> meta object
-  // a.b -> VALUE -> VALUE (unless value is meta object, then it could be a type!)
-  // a[b]: this one is rather complicated, actually
+}
+
+void set_initial_child_subset_trivial(AST_expression* expr, int inference_flags){
+  enum AST_node_type type = expr->ast.type;
+  if(AST_is(type, operator_unary)){
+    AST_operator_unary* op = dpa_u_container_of(expr, AST_operator_unary, operator.expression);
+    if(!op->input->result_type.is_resolved)
+      op->input->result_type.inference.inference_flags &= inference_flags;
+  }else if(AST_is(type, operator_binary)){
+    AST_operator_binary* op = dpa_u_container_of(expr, AST_operator_binary, operator.expression);
+    if(!op->input[1]->result_type.is_resolved)
+      op->input[1]->result_type.inference.inference_flags &= inference_flags;
+    if(!op->input[0]->result_type.is_resolved)
+      op->input[0]->result_type.inference.inference_flags &= inference_flags;
+  }else{
+    fprintf(stderr, "set_initial_child_subset_trivial is not applicable to AST Type %s\n", ast_type_meta[type].name);
+    exit(99);
+  }
+}
+
+static const int classifier_to_inferece_flags[] = {
+  [CLASSIFIER_TYPE] = VRIF_TYPE_MASK,
+  [CLASSIFIER_MODIFIER] = VRIF_MODIFIER_MASK,
+};
+
+static void incomplete_expression_application_common_early_inference(AST_incomplete_expression_application* iexa){
+  AST_expression**const children = dpa_u_list_data(&iexa->children);
+  const size_t children_count = dpa_u_list_length(&iexa->children);
+  if(children_count && children[0]->result_type.is_resolved)
+    children[0]->result_type.inference.inference_flags &= VRIF_VALUE_IS_ROUTINE | VRIF_TYPE_MASK | VRIF_CLASSIFIER_MASK;
+  int returnable_subset = VRIF_VALUE_MASK | VRIF_TYPE_MASK;
+  int inference_flags = VRIF_VALUE_MASK | VRIF_TYPE_MASK;
+  for(size_t i=children_count; i--; ){
+    AST_expression*const child = children[i];
+    if(!child->result_type.is_resolved)
+      child->result_type.inference.inference_flags &= inference_flags;
+    int cif = expression_get_inference_flags(child);
+    if(cif){
+      if(child->ast.type == AST_T_classifier){
+        AST_classifier* classifier = dpa_u_container_of(child, AST_classifier, expression);
+        int f = classifier_to_inferece_flags[classifier->classifier];
+        if(i == children_count-1){
+          child->result_type.is_resolved = false;
+          child->result_type.inference.inference_flags = 0;
+        }else{
+          if(!children[i+1]->result_type.is_resolved)
+            children[i+1]->result_type.inference.inference_flags &= f | VRIF_VALUE_IS_ROUTINE;
+        }
+        returnable_subset &= f;
+      }else if(cif & VRIF_VALUE_IS_ROUTINE && i != children_count-1){
+        returnable_subset = VRIF_VALUE_MASK | VRIF_TYPE_MASK;
+      }else{
+        int t = 0;
+        if(i > 0)
+          t |= cif & VRIF_VALUE_MASK;
+        if(!t)
+          t |= (returnable_subset & (cif >> (VRIF_TYPE_START-VRIF_VALUE_START)) & VRIF_VALUE_MASK);
+        if(i > 0 && cif & VRIF_TYPE_MASK && returnable_subset & VRIF_VALUE_MASK & ~VRIF_VALUE_IS_ROUTINE)
+          t |= VRIF_VALUE_IS_OBJECT;
+        t |= (cif & returnable_subset & (VRIF_TYPE_MASK|VRIF_MODIFIER_MASK));
+        returnable_subset = t;
+      }
+      if(i>0 && !(cif & ~(VRIF_VALUE_MASK & ~VRIF_VALUE_IS_ROUTINE))){
+        if(!children[i-1]->result_type.is_resolved)
+          children[i-1]->result_type.inference.inference_flags &= VRIF_VALUE_IS_ROUTINE | VRIF_TYPE_IS_OBJECT | VRIF_CLASSIFIER_MASK | ((cif & VRIF_VALUE_MASK)<<(VRIF_TYPE_START-VRIF_VALUE_START));
+      }
+    }
+    inference_flags = VRIF_VALUE_MASK | VRIF_TYPE_MASK | VRIF_CLASSIFIER_MASK;
+  }
+  iexa->operator.expression.result_type.inference.inference_flags &= returnable_subset;
+}
+
+void infer_initial_expression_type_single(AST_expression* expr){
+  if(expr->result_type.is_resolved)
+    return;
+  if(expr->result_type.pass != 0)
+    return;
+  // TODO: also fill in parent_input_type in child nodes. a * b -> numeric * numeric -> numeric
+  enum AST_node_type type = expr->ast.type;
+  const int parent_input_subset = expr->result_type.inference.inference_flags;
+  int returnable_subset = VRIF_ALL_MASK;
+  if(is_numeric_operator(type)){ // numeric -> numeric
+    set_initial_child_subset_trivial(expr, VRIF_VALUE_NUMERIC_MASK);
+    returnable_subset = VRIF_VALUE_NUMERIC_MASK;
+  }else if(type == AST_T_op_less_than_equal){
+    // (a <= b) could be a boolean operation or a function type
+    set_initial_child_subset_trivial(expr, VRIF_VALUE_NUMERIC_MASK | VRIF_TYPE_MASK | VRIF_CLASSIFIER_MASK | VRIF_MODIFIER_MASK);
+    returnable_subset = VRIF_VALUE_IS_INTEGER | VRIF_TYPE_IS_ROUTINE;
+  }else if(is_boolean_operator(type)){ // NUMERIC|pointer -> boolean
+    set_initial_child_subset_trivial(expr, VRIF_VALUE_NUMERIC_MASK | VRIF_VALUE_IS_POINTER);
+    // TODO: put resolved bool type here
+    // expr->result_type.is_resolved = true;
+    // expr->result_type.resolved.type = &primitive_type_boolean;
+    returnable_subset = VRIF_VALUE_IS_INTEGER;
+  }else if(type == AST_T_op_copy){
+    set_initial_child_subset_trivial(expr, VRIF_VALUE_MASK);
+    returnable_subset = VRIF_VALUE_IS_POINTER;
+  }else if(type == AST_T_op_cast){
+  }else if(type == AST_T_op_member){
+    set_initial_child_subset_trivial(expr, VRIF_VALUE_IS_OBJECT | VRIF_VALUE_IS_POINTER);
+  }else if(type == AST_T_op_deref){
+    int cflags = 0;
+    if(parent_input_subset & VRIF_VALUE_MASK){
+      cflags |= VRIF_VALUE_IS_POINTER;
+    }
+    if(parent_input_subset & VRIF_TYPE_MASK){
+      cflags |= VRIF_TYPE_IS_POINTER;
+    }
+    set_initial_child_subset_trivial(expr, cflags);
+  }else if(type == AST_T_op_subscript){
+    set_initial_child_subset_trivial(expr, VRIF_VALUE_IS_OBJECT | VRIF_VALUE_IS_POINTER);
+  }else if(type == AST_T_op_ref){
+    set_initial_child_subset_trivial(expr, VRIF_TYPE_MASK);
+    returnable_subset = VRIF_TYPE_IS_POINTER;
+  }else if(type == AST_T_op_meta){
+    set_initial_child_subset_trivial(expr, VRIF_TYPE_MASK | VRIF_VALUE_MASK);
+    returnable_subset = VRIF_VALUE_IS_OBJECT;
+  }else if(type == AST_T_incomplete_expression_application){
+    incomplete_expression_application_common_early_inference(dpa_u_container_of(expr, AST_incomplete_expression_application, operator.expression));
+  }else if(type == AST_T_incomplete_member_or_deref_cast){
+    //
+  }else if(AST_is(type, op_assignment)){
+  }else if(type == AST_T_incomplete_block){
+    enum AST_node_type subtype = dpa_u_container_of(expr, AST_incomplete_block, expression)->target_type;
+    if(AST_is(subtype, block_struct_value)){
+      returnable_subset = VRIF_VALUE_MASK;
+    }else if(AST_is(subtype, block_struct_type)){
+      returnable_subset = VRIF_TYPE_MASK;
+    }else{
+      returnable_subset = VRIF_VALUE_MASK | VRIF_TYPE_MASK;
+    }
+  }else if(AST_is(type, struct_value)){
+    returnable_subset = VRIF_VALUE_MASK;
+  }else if(AST_is(type, struct_type)){
+    returnable_subset = VRIF_TYPE_MASK;
+  }else if(type == AST_T_named_constant){
+    returnable_subset = VRIF_ALL_MASK;
+  }else if(type == AST_T_entity_unknown){
+    returnable_subset = VRIF_ALL_MASK;
+  }else if(type == AST_T_string_value){
+    returnable_subset = VRIF_VALUE_IS_OBJECT; // TODO: Fill in the resolved type instead
+  }else if(type == AST_T_integer_value){
+    returnable_subset = VRIF_VALUE_IS_INTEGER;
+  }else if(type == AST_T_classifier){ // TODO: This should probably be an unary operator rather than a valueish
+    enum classifier classifier = dpa_u_container_of(expr, AST_classifier, expression)->classifier;
+    returnable_subset = VRIF_CLASSIFIER_MASK;
+  }else{
+    printf("Warning: infer_initial_expression_type: AST node type %s unhandled!", ast_type_meta[type].name);
+  }
+  expr->result_type.inference.inference_flags = parent_input_subset & returnable_subset;
+  if(!expr->result_type.inference.inference_flags){
+    fprintf(stderr, "Invalid expression, no overlap between allowed parameter types of parent operation and possible return types of current operation. AST Node: %s flags: 0x%X & 0x%X\n", ast_type_meta[type].name, parent_input_subset, returnable_subset);
+    exit(99);
+  }
+  expr->result_type.pass = 1;
+}
+
+void infer_expression_type_fixup(AST_expression* expr){
+  enum AST_node_type type = expr->ast.type;
+  if(type == AST_T_incomplete_block){
+    AST_incomplete_block* ib = dpa_u_container_of(expr, AST_incomplete_block, expression);
+    if(!ib->target_type){
+      int inference_flags = expression_get_inference_flags(&ib->expression);
+      if(inference_flags){
+        if(inference_flags == VRIF_VALUE_IS_ROUTINE){
+          ib->target_type = AST_T_block_code;
+        }else if(!(inference_flags & ~(VRIF_VALUE_MASK & ~VRIF_VALUE_IS_ROUTINE))){
+          ib->target_type = AST_T_block_struct_value;
+        }else if(!(inference_flags & ~VRIF_TYPE_MASK)){
+          ib->target_type = AST_T_block_struct_type;
+        }
+      }
+    }
+  }else if(type == AST_T_incomplete_expression_application){
+    incomplete_expression_application_common_early_inference(dpa_u_container_of(expr, AST_incomplete_expression_application, operator.expression));
+  }
+}
+
+void infer_initial_expression_type(AST_expression* expr){
+  if(expr->result_type.pass != 0)
+    return;
+  infer_initial_expression_type_single(expr);
+  for(AST_IT it={.ast=&expr->ast, .flags=AST_IT_F_NO_NULL}; AST_IT_next(&it); ){
+    AST_AST* child = *it.node;
+    if(!AST_is(child->type, expression))
+      continue;
+    AST_expression* expr = dpa_u_container_of(child, AST_expression, ast);
+    infer_initial_expression_type(expr);
+  }
+  infer_expression_type_fixup(expr);
 }
 
 AST_expression* parse_expression(struct token** start, struct token** end, AST_AST* scope_node){
@@ -433,7 +613,7 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
             size_t size = dpa_u_list_length(&b->token_list);
             value = parse_expression(tokens, tokens+size, scope_node);
             if(!value){
-              fprintf(stderr, "Failed to parse exprerssion\n");
+              fprintf(stderr, "Failed to parse expression\n");
               exit(99);
             }
             value->is_parentesized = true;
@@ -448,7 +628,7 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
             }
             struct token** tokens = dpa_u_list_data(&b->token_list);
             size_t size = dpa_u_list_length(&b->token_list);
-            AST_op_subscript* sop = AST_new(op_subscript, 0);
+            AST_op_subscript* sop = AST_new(op_subscript);
             AST_expression* expr = parse_expression(tokens, tokens+size, scope_node);
             insert_node_by_precedence(top, &sop->operator_binary.operator.expression, 0x0100);
             sop->operator_binary.input[1] = expr;
@@ -460,8 +640,8 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
             if(0) case TOKEN_BLOCK_BRACE_TYPE: tmp = AST_T_block_struct_type;
             if(0) case TOKEN_BLOCK_BRACE_VALUE: tmp = AST_T_block_struct_value;
             // if(0) case TOKEN_BLOCK_BRACE_TEMPLATE: {}
-            AST_block_unknown* ub = AST_new(block_unknown, 0);
-            AST_incomplete_block* iub = AST_new(incomplete_block, 0);
+            AST_block_unknown* ub = AST_new(block_unknown);
+            AST_incomplete_block* iub = AST_new(incomplete_block);
             iub->block = ub;
             ub->block_declarative.block.ast.parent = &iub->expression.ast;
             iub->target_type = tmp;
@@ -481,17 +661,17 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
       case TOKEN_SPACE:
       case TOKEN_COMMENT: continue;
       case TOKEN_IDENTIFIER: {
-        AST_named_constant* v = AST_new(named_constant, 0);
+        AST_named_constant* v = AST_new(named_constant);
         v->name = ((struct token_string*)t[0])->value;
         value = &v->expression;
       } break;
       case TOKEN_STRING: {
-        AST_string_value* v = AST_new(string_value, 0);
+        AST_string_value* v = AST_new(string_value);
         v->value = ((struct token_string*)t[0])->value;
         value = &v->expression;
       }; break;
       case TOKEN_INTEGER: {
-        AST_integer_value* v = AST_new(integer_value, 0);
+        AST_integer_value* v = AST_new(integer_value);
         mpz_init(v->value);
         mpz_set(v->value, ((struct token_integer*)t[0])->value);
         value = &v->expression;
@@ -512,7 +692,7 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
               fprintf(stderr, "BUG: Expected AST node type to be an AST_operator!\n");
               exit(99);
             }
-            AST_operator* op = AST_new_g(meta->ast_type, 0);
+            AST_operator* op = AST_new_g(meta->ast_type);
             op->expression.precedence = meta->precedence[1];
             if(meta->precedence[0] && meta->precedence[1]){ // infix operator
               if(top == &terminator.expression){
@@ -549,7 +729,7 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
               }
               insert_node_by_precedence(top, &op->expression, meta->precedence[0]);
               if(ts->id == TOKEN_OP_LOGIC_AND){ // x&& -> x& &
-                AST_operator_unary* op2 = AST_new_g(meta->ast_type, 0);
+                AST_operator_unary* op2 = AST_new_g(meta->ast_type);
                 AST_replace(&op->expression.ast, &op2->operator.expression.ast);
                 op2->input = &op->expression;
                 op->expression.ast.parent = &op2->operator.expression.ast;
@@ -583,12 +763,12 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
             {
               if(0) case KW_TYPE: tmp = CLASSIFIER_TYPE;
               if(0) case KW_MODIFIER: tmp = CLASSIFIER_MODIFIER;
-              AST_classifier* classifier = AST_new(classifier, 0);
+              AST_classifier* classifier = AST_new(classifier);
               classifier->classifier = tmp;
               value = &classifier->expression;
             } break;
             case TOKEN_OP_QUESTION_MARK: {
-              value = &AST_new(entity_unknown, 0)->expression;
+              value = &AST_new(entity_unknown)->expression;
             } break;
             default: {
               fprintf(stderr, "Keyword not allowed here.\n");
@@ -612,7 +792,7 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
         if(AST_is(left_child->ast.type, incomplete_expression_application)){
           expr = dpa_u_container_of(left_child, AST_incomplete_expression_application, operator.expression);
         }else{
-          expr = AST_new(incomplete_expression_application, 0);
+          expr = AST_new(incomplete_expression_application);
           AST_replace(&left_child->ast, &expr->operator.expression.ast);
           dpa_u_list_append(&expr->children, 1, &left_child);
           left_child->ast.parent = &expr->operator.expression.ast;
@@ -637,6 +817,7 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
   }
   AST_expression* bottom = root.operator_unary.input;
   bottom->ast.parent = 0;
+  infer_initial_expression_type(bottom);
   return bottom;
 }
 

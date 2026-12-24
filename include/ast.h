@@ -53,6 +53,7 @@ enum AST_M_field_type {
 typedef struct AST_M_field AST_M_field;
 typedef struct AST_M_type AST_M_type;
 typedef struct AST_IT AST_IT;
+typedef struct AST_AST AST_AST;
 
 struct AST_M_field {
   const char* name;
@@ -67,6 +68,7 @@ struct AST_M_type {
   const struct AST_M_field* children;
   int children_count;
   int size; // sizeof(AST_*)
+  // void(*init)(AST_AST* ast);
 };
 
 
@@ -323,7 +325,6 @@ abstract struct AST_AST {
 enum classifier {
   CLASSIFIER_TYPE,
   CLASSIFIER_MODIFIER,
-  CLASSIFIER_VALUE,
 };
 
 enum visibility {
@@ -347,36 +348,39 @@ enum base_type {
   BT_INTEGER  = 2,
   BT_FLOAT    = 3,
   BT_RANGE    = 4,
-  BT_ARRAY    = 5,
+  BT_ARRAY    = 5, // Do we reeally need this one? Should probably just be BT_OBJECT
   BT_OBJECT   = 6,
 };
 
 enum valueish_type_inference_flags {
-  VRIF_VALUE_IS_ROUTINE   = 1<<(0+BT_ROUTINE ),
-  VRIF_VALUE_IS_POINTER   = 1<<(0+BT_POINTER ),
-  VRIF_VALUE_IS_INTEGER   = 1<<(0+BT_INTEGER ),
-  VRIF_VALUE_IS_FLOAT     = 1<<(0+BT_FLOAT   ),
+  VRIF_VALUE_START        = 0,
+  VRIF_VALUE_IS_ROUTINE   = 1<<(VRIF_VALUE_START+BT_ROUTINE),
+  VRIF_VALUE_IS_POINTER   = 1<<(VRIF_VALUE_START+BT_POINTER),
+  VRIF_VALUE_IS_INTEGER   = 1<<(VRIF_VALUE_START+BT_INTEGER),
+  VRIF_VALUE_IS_FLOAT     = 1<<(VRIF_VALUE_START+BT_FLOAT),
   VRIF_VALUE_NUMERIC_MASK = VRIF_VALUE_IS_INTEGER | VRIF_VALUE_IS_FLOAT,
-  VRIF_VALUE_IS_RANGE     = 1<<(0+BT_RANGE   ),
-  VRIF_VALUE_IS_ARRAY     = 1<<(0+BT_ARRAY   ),
-  VRIF_VALUE_IS_OBJECT    = 1<<(0+BT_OBJECT  ),
-  VRIF_VALUE_MASK         = ((1<<7)-1)<<0,
-  VRIF_TYPE_IS_ROUTINE    = 1<<(7+BT_ROUTINE ),
-  VRIF_TYPE_IS_POINTER    = 1<<(7+BT_POINTER ),
-  VRIF_TYPE_IS_INTEGER    = 1<<(7+BT_INTEGER ),
-  VRIF_TYPE_IS_FLOAT      = 1<<(7+BT_FLOAT   ),
+  VRIF_VALUE_IS_RANGE     = 1<<(VRIF_VALUE_START+BT_RANGE),
+  VRIF_VALUE_IS_ARRAY     = 1<<(VRIF_VALUE_START+BT_ARRAY),
+  VRIF_VALUE_IS_OBJECT    = 1<<(VRIF_VALUE_START+BT_OBJECT),
+  VRIF_VALUE_MASK         = ((1<<7)-1)<<VRIF_VALUE_START,
+  VRIF_TYPE_START         = 7,
+  VRIF_TYPE_IS_ROUTINE    = 1<<(VRIF_TYPE_START+BT_ROUTINE),
+  VRIF_TYPE_IS_POINTER    = 1<<(VRIF_TYPE_START+BT_POINTER),
+  VRIF_TYPE_IS_INTEGER    = 1<<(VRIF_TYPE_START+BT_INTEGER),
+  VRIF_TYPE_IS_FLOAT      = 1<<(VRIF_TYPE_START+BT_FLOAT),
   VRIF_TYPE_NUMERIC_MASK  = VRIF_TYPE_IS_INTEGER | VRIF_TYPE_IS_FLOAT,
-  VRIF_TYPE_IS_RANGE      = 1<<(7+BT_RANGE   ),
-  VRIF_TYPE_IS_ARRAY      = 1<<(7+BT_ARRAY   ),
-  VRIF_TYPE_IS_OBJECT     = 1<<(7+BT_OBJECT  ),
-  VRIF_TYPE_MASK          = ((1<<7)-1)<<7,
-  VRIF_CLASSIFIER_MASK    = 0<<14,
-  VRIF_MODIFIER_MASK      = 0<<15,
-  VRIF_ALL_MASK           = (0<<16)-1,
+  VRIF_TYPE_IS_RANGE      = 1<<(VRIF_TYPE_START+BT_RANGE),
+  VRIF_TYPE_IS_ARRAY      = 1<<(VRIF_TYPE_START+BT_ARRAY),
+  VRIF_TYPE_IS_OBJECT     = 1<<(VRIF_TYPE_START+BT_OBJECT),
+  VRIF_TYPE_MASK          = ((1<<7)-1)<<VRIF_TYPE_START,
+  VRIF_CLASSIFIER_MASK    = 1<<14,
+  VRIF_MODIFIER_MASK      = 1<<15,
+  VRIF_ALL_MASK           = (1<<16)-1,
 };
 
 struct valueish_type {
   bool is_resolved;
+  uint8_t pass;
   union {
     struct {
       int inference_flags;
@@ -462,7 +466,6 @@ abstract struct AST_expression {
       bool is_parentesized : 1;
     };
   };
-  struct valueish_type parent_input_type;
   struct valueish_type result_type;
 };
 
@@ -559,7 +562,7 @@ struct AST_op_greater_than_equal { AST_operator_binary operator_binary; };
 
 struct AST_incomplete_expression_application {
   // For "type type (value)", we have cast(type,cast(type,value))
-  // but for "function (function) (value)", we have call(call(function),value)
+  // but for "function (value1) (value2)", we have cast(call(function,value1),value2)
   // This can only be resolved after the type category of the resulting values is known
   AST_operator operator;
   dpa_u_list(AST_expression*) children;

@@ -86,6 +86,50 @@ next:
   }
 }
 
+void print_inference_flags(int flags){
+  bool first = true;
+  if(flags & VRIF_VALUE_MASK){
+    first = false;
+    printf("V");
+  }
+  if((flags & VRIF_VALUE_MASK) == VRIF_VALUE_MASK){
+    printf("*");
+  }else{
+    if((flags & VRIF_VALUE_NUMERIC_MASK) == VRIF_VALUE_NUMERIC_MASK){
+      printf("N");
+    }else{
+      if(flags & VRIF_VALUE_IS_INTEGER) printf("I");
+      if(flags & VRIF_VALUE_IS_FLOAT) printf("F");
+    }
+    if(flags & VRIF_VALUE_IS_POINTER) printf("P");
+    if(flags & VRIF_VALUE_IS_RANGE) printf("R");
+    if(flags & VRIF_VALUE_IS_ARRAY) printf("A");
+    if(flags & VRIF_VALUE_IS_OBJECT) printf("O");
+    if(flags & VRIF_VALUE_IS_ROUTINE) printf("^");
+  }
+  if(flags & VRIF_TYPE_MASK){
+    printf(&" T"[first]);
+    first = false;
+  }
+  if((flags & VRIF_TYPE_MASK) == VRIF_TYPE_MASK){
+    printf("*");
+  }else{
+    if((flags & VRIF_TYPE_NUMERIC_MASK) == VRIF_TYPE_NUMERIC_MASK){
+      printf("N");
+    }else{
+      if(flags & VRIF_TYPE_IS_INTEGER) printf("I");
+      if(flags & VRIF_TYPE_IS_FLOAT) printf("F");
+    }
+    if(flags & VRIF_TYPE_IS_POINTER) printf("P");
+    if(flags & VRIF_TYPE_IS_RANGE) printf("R");
+    if(flags & VRIF_TYPE_IS_ARRAY) printf("A");
+    if(flags & VRIF_TYPE_IS_OBJECT) printf("O");
+    if(flags & VRIF_TYPE_IS_ROUTINE) printf("^");
+  }
+  if(flags & VRIF_CLASSIFIER_MASK){ printf(&" C"[first]); first = false; }
+  if(flags & VRIF_MODIFIER_MASK){ printf(&" M"[first]); first = false; }
+}
+
 void print_ast_node(const AST_AST* ast, int indent){
   if(!ast){
     printf("null");
@@ -93,46 +137,58 @@ void print_ast_node(const AST_AST* ast, int indent){
     const AST_M_type* meta = &ast_type_meta[ast->type];
     printf("\x1B[1m%s\x1B[0m \x1B[90m(%p)\x1B[0m", meta->name, (void*)ast);
   }
-  if(ast) switch(ast->type){
-    case AST_T_declaration: {
-      dpa_u_bo_t bo = dpa_u_to_bo(((AST_declaration*)ast)->name);
-      printf(" `%.*s`", (int)bo.size, (char*)bo.data);
-    } break;
-    case AST_T_integer_value: {
-      gmp_printf(" %Zd", ((AST_integer_value*)ast)->value);
-    } break;
-    case AST_T_incomplete_member_or_deref_cast: {
-      AST_incomplete_member_or_deref_cast* node = (AST_incomplete_member_or_deref_cast*)ast;
-      size_t n = dpa_u_list_length(&node->children);
-      struct token_string** t = dpa_u_list_data(&node->children);
-      for(size_t i=0; i<n; i++){
-        dpa_u_bo_t bo = dpa_u_to_bo(t[i]->value);
-        printf("%c%.*s", i?'.':' ', (int)bo.size, (char*)bo.data);
+  if(ast){
+    if(AST_is(ast->type, expression)){
+      const AST_expression* expr = dpa_u_container_of(ast, const AST_expression, ast);
+      if(expr->result_type.is_resolved){
+        printf(" <>");
+      }else{
+        printf(" <");
+        print_inference_flags(expr->result_type.inference.inference_flags);
+        printf(">");
       }
-    } break;
-    case AST_T_named_constant: {
-      dpa_u_bo_t bo = dpa_u_to_bo(((AST_named_constant*)ast)->name);
-      printf(" %.*s", (int)bo.size, (char*)bo.data);
-    } break;
-    case AST_T_string_value: {
-      dpa_u_bo_t bo = dpa_u_to_bo(((AST_string_value*)ast)->value);
-      printf(" `%.*s`", (int)bo.size, (char*)bo.data);
-    } break;
-    case AST_T_classifier: {
-      AST_classifier* classifier = (AST_classifier*)ast;
-      const char* s = 0;
-      switch(classifier->classifier){
-        case CLASSIFIER_TYPE    : s = "type"; break;
-        case CLASSIFIER_MODIFIER: s = "modifier"; break;
-      }
-      printf(" %s", s);
-    } break;
-    case AST_T_incomplete_block: {
-      const AST_incomplete_block* ib = dpa_u_container_of(ast, const AST_incomplete_block, expression.ast);
-      if(ib->target_type)
-        printf(" as %s", ast_type_meta[ib->target_type].name);
-    } break;
-    default: break;
+    }
+    switch(ast->type){
+      case AST_T_declaration: {
+        dpa_u_bo_t bo = dpa_u_to_bo(((AST_declaration*)ast)->name);
+        printf(" `%.*s`", (int)bo.size, (char*)bo.data);
+      } break;
+      case AST_T_integer_value: {
+        gmp_printf(" %Zd", ((AST_integer_value*)ast)->value);
+      } break;
+      case AST_T_incomplete_member_or_deref_cast: {
+        AST_incomplete_member_or_deref_cast* node = (AST_incomplete_member_or_deref_cast*)ast;
+        size_t n = dpa_u_list_length(&node->children);
+        struct token_string** t = dpa_u_list_data(&node->children);
+        for(size_t i=0; i<n; i++){
+          dpa_u_bo_t bo = dpa_u_to_bo(t[i]->value);
+          printf("%c%.*s", i?'.':' ', (int)bo.size, (char*)bo.data);
+        }
+      } break;
+      case AST_T_named_constant: {
+        dpa_u_bo_t bo = dpa_u_to_bo(((AST_named_constant*)ast)->name);
+        printf(" %.*s", (int)bo.size, (char*)bo.data);
+      } break;
+      case AST_T_string_value: {
+        dpa_u_bo_t bo = dpa_u_to_bo(((AST_string_value*)ast)->value);
+        printf(" `%.*s`", (int)bo.size, (char*)bo.data);
+      } break;
+      case AST_T_classifier: {
+        AST_classifier* classifier = (AST_classifier*)ast;
+        const char* s = 0;
+        switch(classifier->classifier){
+          case CLASSIFIER_TYPE    : s = "type"; break;
+          case CLASSIFIER_MODIFIER: s = "modifier"; break;
+        }
+        printf(" %s", s);
+      } break;
+      case AST_T_incomplete_block: {
+        const AST_incomplete_block* ib = dpa_u_container_of(ast, const AST_incomplete_block, expression.ast);
+        if(ib->target_type)
+          printf(" as %s", ast_type_meta[ib->target_type].name);
+      } break;
+      default: break;
+    }
   }
   puts("");
 }

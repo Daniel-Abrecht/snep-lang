@@ -179,6 +179,10 @@ if __name__ == '__main__':
     if not typ["super"]:
       continue
     end_ast += f'static_assert(offsetof({type_prefix}{typ['name']}, {typ['super']['name']}) == 0, "{type_prefix}{typ['name']}::{typ['super']['name']} must be the first member!");\n'
+  # end_ast += '\n'
+  # for typ in node_types.values():
+  #   if typ['kind'] == 'ast_node' and not typ['is_abstract']:
+  #     end_ast += f'extern dpa_u_weak void {type_prefix}{typ['name']}__init({type_prefix}{typ['name']}* ast);\n'
   end_ast += '\n// </AST_END>\n'
 
   c_source = warning_generated
@@ -207,6 +211,7 @@ if __name__ == '__main__':
         c_source += f'    }},\n'
         c_source += f'    .children_count = {len(fields)},\n'
       c_source += f'    .size = sizeof({type_prefix}{typ['name']}),\n'
+      # c_source += f'    .init = (void(*)(AST_AST*)){type_prefix}{typ['name']}__init,\n'
       c_source += f'  }},\n'
   c_source += f'}};\n'
 
