@@ -1,6 +1,7 @@
+#include <ast.h>
+#include <utils.h>
 #include <parser.h>
 #include <tokenizer.h>
-#include <ast.h>
 #include <dpa/utils/map.h>
 
 static void* AST_new_g(enum AST_node_type type){
@@ -192,7 +193,7 @@ const struct operator_parser_meta_list opmeta[] = {
   [TOKEN_OP_LTE] = { // <=
     .count = 1,
     .list = (const struct operator_parser_meta[]){
-      {{0x0D00,0x0D00}, AST_T_op_less_than_equal}, // a <= b
+      {{0x0D00,0x0D00}, AST_T_incomplete_op_less_than_equal_or_function_type}, // a <= b
     },
   },
   [TOKEN_OP_GTE] = { // >=
@@ -354,7 +355,7 @@ static bool is_boolean_operator(enum AST_node_type t){
     case AST_T_op_equal:
     case AST_T_op_not_equal:
     case AST_T_op_less_than:
-    case AST_T_op_less_than_equal:
+    case AST_T_incomplete_op_less_than_equal_or_function_type:
     case AST_T_op_greater_than:
     case AST_T_op_greater_than_equal:
       return true;
@@ -371,22 +372,25 @@ int expression_get_inference_flags(AST_expression* expr){
   }
 }
 
-void set_initial_child_subset_trivial(AST_expression* expr, int inference_flags){
+int set_initial_child_subset_trivial(AST_expression* expr, int inference_flags){
   enum AST_node_type type = expr->ast.type;
   if(AST_is(type, operator_unary)){
     AST_operator_unary* op = dpa_u_container_of(expr, AST_operator_unary, operator.expression);
     if(!op->input->result_type.is_resolved)
-      op->input->result_type.inference.inference_flags &= inference_flags;
+      return ch_set_and(&op->input->result_type.inference.inference_flags, inference_flags);
   }else if(AST_is(type, operator_binary)){
+    int ret = 0;
     AST_operator_binary* op = dpa_u_container_of(expr, AST_operator_binary, operator.expression);
     if(!op->input[1]->result_type.is_resolved)
-      op->input[1]->result_type.inference.inference_flags &= inference_flags;
+      ret |= ch_set_and(&op->input[1]->result_type.inference.inference_flags, inference_flags)<<1;
     if(!op->input[0]->result_type.is_resolved)
-      op->input[0]->result_type.inference.inference_flags &= inference_flags;
+      ret |= ch_set_and(&op->input[0]->result_type.inference.inference_flags, inference_flags)<<0;
+    return ret;
   }else{
     fprintf(stderr, "set_initial_child_subset_trivial is not applicable to AST Type %s\n", ast_type_meta[type].name);
     exit(99);
   }
+  return 0;
 }
 
 static const int classifier_to_inferece_flags[] = {
@@ -394,10 +398,10 @@ static const int classifier_to_inferece_flags[] = {
   [CLASSIFIER_MODIFIER] = VRIF_MODIFIER_MASK,
 };
 
-static void incomplete_expression_application_common_early_inference(AST_incomplete_expression_application* iexa){
+static void incomplete_expression_application_common_early_inference(AST_incomplete_expression_application* iexa, bool fixup){
   AST_expression**const children = dpa_u_list_data(&iexa->children);
   const size_t children_count = dpa_u_list_length(&iexa->children);
-  if(children_count && children[0]->result_type.is_resolved)
+  if(children_count && !children[0]->result_type.is_resolved)
     children[0]->result_type.inference.inference_flags &= VRIF_VALUE_IS_ROUTINE | VRIF_TYPE_MASK | VRIF_CLASSIFIER_MASK;
   int returnable_subset = VRIF_VALUE_MASK | VRIF_TYPE_MASK;
   int inference_flags = VRIF_VALUE_MASK | VRIF_TYPE_MASK;
@@ -441,22 +445,43 @@ static void incomplete_expression_application_common_early_inference(AST_incompl
   iexa->operator.expression.result_type.inference.inference_flags &= returnable_subset;
 }
 
+void infer_same_type(struct valueish_type* a, struct valueish_type* b){
+  if(a->is_resolved && b->is_resolved){
+    // TODO: assert equality
+  }else if(a->is_resolved){
+    *b = *a;
+  }else if(b->is_resolved){
+    *a = *b;
+  }else{
+    int subset = a->inference.inference_flags & b->inference.inference_flags;
+    a->inference.inference_flags = subset;
+    b->inference.inference_flags = subset;
+  }
+}
+
 void infer_initial_expression_type_single(AST_expression* expr){
+  // In this function, 2 things are done:
+  // 1) Narrow the possible returnable things of the inputs of operations to what the operation may take
+  // 2) Narrow the things it can return to anything the expression could return
+  // For the most part, the AST is traversed upwards here
   if(expr->result_type.is_resolved)
-    return;
-  if(expr->result_type.pass != 0)
     return;
   // TODO: also fill in parent_input_type in child nodes. a * b -> numeric * numeric -> numeric
   enum AST_node_type type = expr->ast.type;
   const int parent_input_subset = expr->result_type.inference.inference_flags;
-  int returnable_subset = VRIF_ALL_MASK;
+  int returnable_subset = VRIF_ALL_MASK & ~VRIF_CLASSIFIER_MASK; // Only a classifer can rersult in a classifer
   if(is_numeric_operator(type)){ // numeric -> numeric
     set_initial_child_subset_trivial(expr, VRIF_VALUE_NUMERIC_MASK);
     returnable_subset = VRIF_VALUE_NUMERIC_MASK;
-  }else if(type == AST_T_op_less_than_equal){
-    // (a <= b) could be a boolean operation or a function type
+  }else if(type == AST_T_incomplete_op_less_than_equal_or_function_type){
     set_initial_child_subset_trivial(expr, VRIF_VALUE_NUMERIC_MASK | VRIF_TYPE_MASK | VRIF_CLASSIFIER_MASK | VRIF_MODIFIER_MASK);
     returnable_subset = VRIF_VALUE_IS_INTEGER | VRIF_TYPE_IS_ROUTINE;
+  }else if(type == AST_T_op_less_than_equal){
+    set_initial_child_subset_trivial(expr, VRIF_VALUE_NUMERIC_MASK);
+    returnable_subset = VRIF_VALUE_IS_INTEGER;
+  }else if(type == AST_T_op_function_type){
+    set_initial_child_subset_trivial(expr, VRIF_TYPE_MASK | VRIF_CLASSIFIER_MASK | VRIF_MODIFIER_MASK);
+    returnable_subset = VRIF_VALUE_IS_INTEGER;
   }else if(is_boolean_operator(type)){ // NUMERIC|pointer -> boolean
     set_initial_child_subset_trivial(expr, VRIF_VALUE_NUMERIC_MASK | VRIF_VALUE_IS_POINTER);
     // TODO: put resolved bool type here
@@ -479,7 +504,11 @@ void infer_initial_expression_type_single(AST_expression* expr){
     }
     set_initial_child_subset_trivial(expr, cflags);
   }else if(type == AST_T_op_subscript){
-    set_initial_child_subset_trivial(expr, VRIF_VALUE_IS_OBJECT | VRIF_VALUE_IS_POINTER);
+    AST_operator_binary* dc = dpa_u_container_of(expr, AST_operator_binary, operator.expression);
+    if(!dc->input[0]->result_type.is_resolved)
+      dc->input[0]->result_type.inference.inference_flags &= VRIF_VALUE_IS_OBJECT | VRIF_VALUE_IS_POINTER;
+    if(!dc->input[1]->result_type.is_resolved)
+      dc->input[1]->result_type.inference.inference_flags &= VRIF_VALUE_IS_OBJECT | VRIF_VALUE_IS_INTEGER/* | VRIF_TYPE_IS_MEMBER*/;
   }else if(type == AST_T_op_ref){
     set_initial_child_subset_trivial(expr, VRIF_TYPE_MASK);
     returnable_subset = VRIF_TYPE_IS_POINTER;
@@ -487,10 +516,17 @@ void infer_initial_expression_type_single(AST_expression* expr){
     set_initial_child_subset_trivial(expr, VRIF_TYPE_MASK | VRIF_VALUE_MASK);
     returnable_subset = VRIF_VALUE_IS_OBJECT;
   }else if(type == AST_T_incomplete_expression_application){
-    incomplete_expression_application_common_early_inference(dpa_u_container_of(expr, AST_incomplete_expression_application, operator.expression));
+    incomplete_expression_application_common_early_inference(dpa_u_container_of(expr, AST_incomplete_expression_application, operator.expression), false);
   }else if(type == AST_T_incomplete_member_or_deref_cast){
-    //
+    AST_incomplete_member_or_deref_cast* dc = dpa_u_container_of(expr, AST_incomplete_member_or_deref_cast, operator_unary.operator.expression);
+    if(!dc->operator_unary.input->result_type.is_resolved)
+      dc->operator_unary.input->result_type.inference.inference_flags &= VRIF_TYPE_IS_POINTER | VRIF_VALUE_IS_POINTER | VRIF_VALUE_IS_OBJECT;
+    returnable_subset = VRIF_VALUE_MASK | VRIF_TYPE_MASK | VRIF_MODIFIER_MASK;
   }else if(AST_is(type, op_assignment)){
+    AST_operator_binary* dc = dpa_u_container_of(expr, AST_operator_binary, operator.expression);
+    if(!dc->input[0]->result_type.is_resolved)
+      dc->input[0]->result_type.inference.inference_flags &= VRIF_VALUE_IS_POINTER;
+    infer_same_type(&dc->input[1]->result_type, &expr->result_type);
   }else if(type == AST_T_incomplete_block){
     enum AST_node_type subtype = dpa_u_container_of(expr, AST_incomplete_block, expression)->target_type;
     if(AST_is(subtype, block_struct_value)){
@@ -498,7 +534,7 @@ void infer_initial_expression_type_single(AST_expression* expr){
     }else if(AST_is(subtype, block_struct_type)){
       returnable_subset = VRIF_TYPE_MASK;
     }else{
-      returnable_subset = VRIF_VALUE_MASK | VRIF_TYPE_MASK;
+      returnable_subset = VRIF_VALUE_MASK | VRIF_TYPE_IS_OBJECT;
     }
   }else if(AST_is(type, struct_value)){
     returnable_subset = VRIF_VALUE_MASK;
@@ -516,7 +552,7 @@ void infer_initial_expression_type_single(AST_expression* expr){
     enum classifier classifier = dpa_u_container_of(expr, AST_classifier, expression)->classifier;
     returnable_subset = VRIF_CLASSIFIER_MASK;
   }else{
-    printf("Warning: infer_initial_expression_type: AST node type %s unhandled!", ast_type_meta[type].name);
+    printf("Warning: infer_initial_expression_type: AST node type %s unhandled!\n", ast_type_meta[type].name);
   }
   expr->result_type.inference.inference_flags = parent_input_subset & returnable_subset;
   if(!expr->result_type.inference.inference_flags){
@@ -526,7 +562,10 @@ void infer_initial_expression_type_single(AST_expression* expr){
   expr->result_type.pass = 1;
 }
 
-void infer_expression_type_fixup(AST_expression* expr){
+void infer_expression_type_fixup(AST_expression**const pexpr){
+  // This is called after the initial upwards type inference pass, going back from the top down
+  // Here, the return type is further narrowed, and if incomplete nodes can be resolved or simplified, that's done here.
+  AST_expression* expr = *pexpr;
   enum AST_node_type type = expr->ast.type;
   if(type == AST_T_incomplete_block){
     AST_incomplete_block* ib = dpa_u_container_of(expr, AST_incomplete_block, expression);
@@ -543,13 +582,67 @@ void infer_expression_type_fixup(AST_expression* expr){
       }
     }
   }else if(type == AST_T_incomplete_expression_application){
-    incomplete_expression_application_common_early_inference(dpa_u_container_of(expr, AST_incomplete_expression_application, operator.expression));
+    incomplete_expression_application_common_early_inference(dpa_u_container_of(expr, AST_incomplete_expression_application, operator.expression), true);
+  }else if(AST_is(type, op_assignment)){
+    AST_operator_binary* dc = dpa_u_container_of(expr, AST_operator_binary, operator.expression);
+    infer_same_type(&dc->input[1]->result_type, &expr->result_type);
+  }else if(is_numeric_operator(type)){ // numeric -> numeric
+    AST_operator_binary* dc = dpa_u_container_of(expr, AST_operator_binary, operator.expression);
+    int a = expression_get_inference_flags(dc->input[0]);
+    int b = expression_get_inference_flags(dc->input[0]);
+    int result_type = 0;
+    if(!(a & VRIF_VALUE_IS_INTEGER) || !(b & VRIF_VALUE_IS_INTEGER)){
+      result_type = VRIF_VALUE_IS_FLOAT;
+    }else{
+      result_type = a & b & VRIF_VALUE_NUMERIC_MASK;
+    }
+    if(!expr->result_type.is_resolved)
+      expr->result_type.inference.inference_flags = result_type;
+  }else if(type == AST_T_incomplete_op_less_than_equal_or_function_type){
+    AST_incomplete_op_less_than_equal_or_function_type* ex = dpa_u_container_of(expr, AST_incomplete_op_less_than_equal_or_function_type, operator_binary.operator.expression);
+    if(!expr->result_type.is_resolved){
+      int fa = expression_get_inference_flags(ex->operator_binary.input[0]);
+      int fb = expression_get_inference_flags(ex->operator_binary.input[1]);
+      if(!(fa & ~VRIF_VALUE_MASK) || !(fb & ~VRIF_VALUE_MASK))
+        expr->result_type.inference.inference_flags &= VRIF_VALUE_NUMERIC_MASK;
+      if(!(fa & VRIF_VALUE_NUMERIC_MASK) || !(fb & VRIF_VALUE_NUMERIC_MASK))
+        expr->result_type.inference.inference_flags &= VRIF_TYPE_IS_ROUTINE;
+    }
+    AST_operator_binary* binop = dpa_u_container_of(expr, AST_operator_binary, operator.expression);
+    int cmask = 0;
+    int flags = expression_get_inference_flags(expr);
+    if(!expr->is_parentesized || flags == VRIF_VALUE_IS_INTEGER){
+      AST_op_less_than_equal* exle = AST_new(op_less_than_equal);
+      binop = &exle->operator_binary;
+      AST_replace(&expr->ast, &binop->operator.expression.ast);
+      *binop = ex->operator_binary;
+      binop->operator.expression.ast.type = AST_T_op_less_than_equal;
+      binop->input[0]->ast.parent = &binop->operator.expression.ast;
+      binop->input[1]->ast.parent = &binop->operator.expression.ast;
+      free(expr); expr = &binop->operator.expression;
+      cmask |= set_initial_child_subset_trivial(expr, VRIF_VALUE_NUMERIC_MASK);
+    }else if(flags == VRIF_TYPE_IS_ROUTINE){
+      AST_op_function_type* exfu = AST_new(op_function_type);
+      binop = &exfu->operator_binary;
+      *binop = ex->operator_binary;
+      AST_replace(&expr->ast, &binop->operator.expression.ast);
+      binop->operator.expression.ast.type = AST_T_op_function_type;
+      binop->input[0]->ast.parent = &binop->operator.expression.ast;
+      binop->input[1]->ast.parent = &binop->operator.expression.ast;
+      free(expr); expr = &binop->operator.expression;
+      cmask |= set_initial_child_subset_trivial(expr, VRIF_TYPE_MASK | VRIF_CLASSIFIER_MASK | VRIF_MODIFIER_MASK);
+    }
+    if(cmask & 0) infer_expression_type_fixup(&binop->input[0]);
+    if(cmask & 1) infer_expression_type_fixup(&binop->input[1]);
   }
+  *pexpr = expr;
 }
 
 void infer_initial_expression_type(AST_expression* expr){
-  if(expr->result_type.pass != 0)
+  if(expr->result_type.pass != 0){
+    infer_expression_type_fixup(&expr);
     return;
+  }
   infer_initial_expression_type_single(expr);
   for(AST_IT it={.ast=&expr->ast, .flags=AST_IT_F_NO_NULL}; AST_IT_next(&it); ){
     AST_AST* child = *it.node;
@@ -558,10 +651,10 @@ void infer_initial_expression_type(AST_expression* expr){
     AST_expression* expr = dpa_u_container_of(child, AST_expression, ast);
     infer_initial_expression_type(expr);
   }
-  infer_expression_type_fixup(expr);
+  infer_expression_type_fixup(&expr);
 }
 
-AST_expression* parse_expression(struct token** start, struct token** end, AST_AST* scope_node){
+AST_expression* parse_expression(struct token** start, struct token** end, AST_AST* scope_node, bool is_parentesized){
   struct scope* scope = AST_get_scope(scope_node);
   // Note: currently, we need to backtrack at most once, if an infix operator or EOF follows an infix operator
   // We only handle that special case
@@ -611,12 +704,11 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
           case TOKEN_BLOCK_PARENTHESIS: { // ()
             struct token** tokens = dpa_u_list_data(&b->token_list);
             size_t size = dpa_u_list_length(&b->token_list);
-            value = parse_expression(tokens, tokens+size, scope_node);
+            value = parse_expression(tokens, tokens+size, scope_node, true);
             if(!value){
               fprintf(stderr, "Failed to parse expression\n");
               exit(99);
             }
-            value->is_parentesized = true;
           } break;
           case TOKEN_BLOCK_BRACKET: { // []
             // TODO: handle empty contents, used in array types of unknown size
@@ -629,7 +721,7 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
             struct token** tokens = dpa_u_list_data(&b->token_list);
             size_t size = dpa_u_list_length(&b->token_list);
             AST_op_subscript* sop = AST_new(op_subscript);
-            AST_expression* expr = parse_expression(tokens, tokens+size, scope_node);
+            AST_expression* expr = parse_expression(tokens, tokens+size, scope_node, false);
             insert_node_by_precedence(top, &sop->operator_binary.operator.expression, 0x0100);
             sop->operator_binary.input[1] = expr;
             expr->ast.parent = &sop->operator_binary.operator.expression.ast;
@@ -815,9 +907,11 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
     fprintf(stderr, "top.parent is still set, operator lacks value!\n");
     return 0;
   }
+  if(is_parentesized)
+    root.operator_unary.input->is_parentesized = is_parentesized;
+  infer_initial_expression_type(root.operator_unary.input); // Note: this may change root.operator_unary.input!!!
   AST_expression* bottom = root.operator_unary.input;
   bottom->ast.parent = 0;
-  infer_initial_expression_type(bottom);
   return bottom;
 }
 
@@ -878,7 +972,7 @@ AST_statement* parse_declaration(struct token*** pit, struct token** end, AST_bl
   }
   return 0;
 found:;
-  AST_expression* expr = parse_expression(expr_start, it, &b->block.ast);
+  AST_expression* expr = parse_expression(expr_start, it, &b->block.ast, false);
   if(!expr)
     return 0;
   AST_declaration* dec = calloc(1, sizeof(AST_declaration));

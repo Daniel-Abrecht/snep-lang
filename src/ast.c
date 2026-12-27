@@ -103,7 +103,6 @@ void print_inference_flags(int flags){
     }
     if(flags & VRIF_VALUE_IS_POINTER) printf("P");
     if(flags & VRIF_VALUE_IS_RANGE) printf("R");
-    if(flags & VRIF_VALUE_IS_ARRAY) printf("A");
     if(flags & VRIF_VALUE_IS_OBJECT) printf("O");
     if(flags & VRIF_VALUE_IS_ROUTINE) printf("^");
   }
@@ -122,7 +121,6 @@ void print_inference_flags(int flags){
     }
     if(flags & VRIF_TYPE_IS_POINTER) printf("P");
     if(flags & VRIF_TYPE_IS_RANGE) printf("R");
-    if(flags & VRIF_TYPE_IS_ARRAY) printf("A");
     if(flags & VRIF_TYPE_IS_OBJECT) printf("O");
     if(flags & VRIF_TYPE_IS_ROUTINE) printf("^");
   }

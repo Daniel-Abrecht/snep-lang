@@ -1136,6 +1136,48 @@ const struct AST_M_type ast_type_meta[] = {
     .children_count = 2,
     .size = sizeof(AST_op_greater_than_equal),
   },
+  [AST_T_op_function_type] = {
+    .name = "op_function_type",
+    .children = (const struct AST_M_field[]){
+      {
+        .name = "operator_binary.operator.expression.ast.parent",
+        .offset = offsetof(AST_op_function_type, operator_binary.operator.expression.ast.parent),
+        .count = 1,
+        .type = E_AST_M_member,
+        .is_child = 0,
+      },
+      {
+        .name = "operator_binary.input",
+        .offset = offsetof(AST_op_function_type, operator_binary.input),
+        .count = 2,
+        .type = E_AST_M_member,
+        .is_child = 1,
+      },
+    },
+    .children_count = 2,
+    .size = sizeof(AST_op_function_type),
+  },
+  [AST_T_incomplete_op_less_than_equal_or_function_type] = {
+    .name = "incomplete_op_less_than_equal_or_function_type",
+    .children = (const struct AST_M_field[]){
+      {
+        .name = "operator_binary.operator.expression.ast.parent",
+        .offset = offsetof(AST_incomplete_op_less_than_equal_or_function_type, operator_binary.operator.expression.ast.parent),
+        .count = 1,
+        .type = E_AST_M_member,
+        .is_child = 0,
+      },
+      {
+        .name = "operator_binary.input",
+        .offset = offsetof(AST_incomplete_op_less_than_equal_or_function_type, operator_binary.input),
+        .count = 2,
+        .type = E_AST_M_member,
+        .is_child = 1,
+      },
+    },
+    .children_count = 2,
+    .size = sizeof(AST_incomplete_op_less_than_equal_or_function_type),
+  },
   [AST_T_incomplete_expression_application] = {
     .name = "incomplete_expression_application",
     .children = (const struct AST_M_field[]){

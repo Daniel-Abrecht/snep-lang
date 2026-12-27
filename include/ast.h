@@ -240,16 +240,22 @@ enum AST_node_type {
   AST_S_op_greater_than_equal = 50,
   AST_T_op_greater_than_equal = 50,
   AST_E_op_greater_than_equal = 50,
-  AST_E_operator_binary = 50,
-  AST_S_incomplete_expression_application = 51,
-  AST_T_incomplete_expression_application = 51,
-  AST_E_incomplete_expression_application = 51,
-  AST_E_operator = 51,
-  AST_S_expr_terminator = 52,
-  AST_T_expr_terminator = 52,
-  AST_E_expr_terminator = 52,
-  AST_E_expression = 52,
-  AST_E_AST = 52,
+  AST_S_op_function_type = 51,
+  AST_T_op_function_type = 51,
+  AST_E_op_function_type = 51,
+  AST_S_incomplete_op_less_than_equal_or_function_type = 52,
+  AST_T_incomplete_op_less_than_equal_or_function_type = 52,
+  AST_E_incomplete_op_less_than_equal_or_function_type = 52,
+  AST_E_operator_binary = 52,
+  AST_S_incomplete_expression_application = 53,
+  AST_T_incomplete_expression_application = 53,
+  AST_E_incomplete_expression_application = 53,
+  AST_E_operator = 53,
+  AST_S_expr_terminator = 54,
+  AST_T_expr_terminator = 54,
+  AST_E_expr_terminator = 54,
+  AST_E_expression = 54,
+  AST_E_AST = 54,
 };
 typedef struct AST_AST AST_AST;
 typedef struct AST_statement AST_statement;
@@ -310,6 +316,8 @@ typedef struct AST_op_less_than AST_op_less_than;
 typedef struct AST_op_less_than_equal AST_op_less_than_equal;
 typedef struct AST_op_greater_than AST_op_greater_than;
 typedef struct AST_op_greater_than_equal AST_op_greater_than_equal;
+typedef struct AST_op_function_type AST_op_function_type;
+typedef struct AST_incomplete_op_less_than_equal_or_function_type AST_incomplete_op_less_than_equal_or_function_type;
 typedef struct AST_incomplete_expression_application AST_incomplete_expression_application;
 typedef struct AST_expr_terminator AST_expr_terminator;
 
@@ -348,8 +356,7 @@ enum base_type {
   BT_INTEGER  = 2,
   BT_FLOAT    = 3,
   BT_RANGE    = 4,
-  BT_ARRAY    = 5, // Do we reeally need this one? Should probably just be BT_OBJECT
-  BT_OBJECT   = 6,
+  BT_OBJECT   = 5,
 };
 
 enum valueish_type_inference_flags {
@@ -360,22 +367,20 @@ enum valueish_type_inference_flags {
   VRIF_VALUE_IS_FLOAT     = 1<<(VRIF_VALUE_START+BT_FLOAT),
   VRIF_VALUE_NUMERIC_MASK = VRIF_VALUE_IS_INTEGER | VRIF_VALUE_IS_FLOAT,
   VRIF_VALUE_IS_RANGE     = 1<<(VRIF_VALUE_START+BT_RANGE),
-  VRIF_VALUE_IS_ARRAY     = 1<<(VRIF_VALUE_START+BT_ARRAY),
   VRIF_VALUE_IS_OBJECT    = 1<<(VRIF_VALUE_START+BT_OBJECT),
-  VRIF_VALUE_MASK         = ((1<<7)-1)<<VRIF_VALUE_START,
-  VRIF_TYPE_START         = 7,
+  VRIF_VALUE_MASK         = ((1<<6)-1)<<VRIF_VALUE_START,
+  VRIF_TYPE_START         = 6,
   VRIF_TYPE_IS_ROUTINE    = 1<<(VRIF_TYPE_START+BT_ROUTINE),
   VRIF_TYPE_IS_POINTER    = 1<<(VRIF_TYPE_START+BT_POINTER),
   VRIF_TYPE_IS_INTEGER    = 1<<(VRIF_TYPE_START+BT_INTEGER),
   VRIF_TYPE_IS_FLOAT      = 1<<(VRIF_TYPE_START+BT_FLOAT),
   VRIF_TYPE_NUMERIC_MASK  = VRIF_TYPE_IS_INTEGER | VRIF_TYPE_IS_FLOAT,
   VRIF_TYPE_IS_RANGE      = 1<<(VRIF_TYPE_START+BT_RANGE),
-  VRIF_TYPE_IS_ARRAY      = 1<<(VRIF_TYPE_START+BT_ARRAY),
   VRIF_TYPE_IS_OBJECT     = 1<<(VRIF_TYPE_START+BT_OBJECT),
-  VRIF_TYPE_MASK          = ((1<<7)-1)<<VRIF_TYPE_START,
-  VRIF_CLASSIFIER_MASK    = 1<<14,
-  VRIF_MODIFIER_MASK      = 1<<15,
-  VRIF_ALL_MASK           = (1<<16)-1,
+  VRIF_TYPE_MASK          = ((1<<6)-1)<<VRIF_TYPE_START,
+  VRIF_CLASSIFIER_MASK    = 1<<12,
+  VRIF_MODIFIER_MASK      = 1<<13,
+  VRIF_ALL_MASK           = (1<<14)-1,
 };
 
 struct valueish_type {
@@ -560,6 +565,10 @@ struct AST_op_less_than_equal { AST_operator_binary operator_binary; };
 struct AST_op_greater_than { AST_operator_binary operator_binary; };
 struct AST_op_greater_than_equal { AST_operator_binary operator_binary; };
 
+struct AST_op_function_type { AST_operator_binary operator_binary; };
+
+struct AST_incomplete_op_less_than_equal_or_function_type { AST_operator_binary operator_binary; };
+
 struct AST_incomplete_expression_application {
   // For "type type (value)", we have cast(type,cast(type,value))
   // but for "function (value1) (value2)", we have cast(call(function,value1),value2)
@@ -641,6 +650,8 @@ static_assert(offsetof(AST_op_less_than, operator_binary) == 0, "AST_op_less_tha
 static_assert(offsetof(AST_op_less_than_equal, operator_binary) == 0, "AST_op_less_than_equal::operator_binary must be the first member!");
 static_assert(offsetof(AST_op_greater_than, operator_binary) == 0, "AST_op_greater_than::operator_binary must be the first member!");
 static_assert(offsetof(AST_op_greater_than_equal, operator_binary) == 0, "AST_op_greater_than_equal::operator_binary must be the first member!");
+static_assert(offsetof(AST_op_function_type, operator_binary) == 0, "AST_op_function_type::operator_binary must be the first member!");
+static_assert(offsetof(AST_incomplete_op_less_than_equal_or_function_type, operator_binary) == 0, "AST_incomplete_op_less_than_equal_or_function_type::operator_binary must be the first member!");
 static_assert(offsetof(AST_incomplete_expression_application, operator) == 0, "AST_incomplete_expression_application::operator must be the first member!");
 static_assert(offsetof(AST_incomplete_member_or_deref_cast, operator_unary) == 0, "AST_incomplete_member_or_deref_cast::operator_unary must be the first member!");
 static_assert(offsetof(AST_expr_terminator, expression) == 0, "AST_expr_terminator::expression must be the first member!");
