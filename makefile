@@ -8,7 +8,7 @@ CFLAGS += -std=c11 -Wall -Wextra -pedantic -D_DEFAULT_SOURCE
 CFLAGS += -fstack-protector-all
 FLAGS  += -fsanitize=address,undefined,bounds
 #FLAGS  += -fsanitize=undefined,bounds
-CFLAGS += -g -Og
+CFLAGS += -g -O0
 CFLAGS += -Iinclude/
 
 CFLAGS += $(FLAGS)

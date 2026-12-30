@@ -36,6 +36,9 @@ static inline bool token_is_operator(const struct token*restrict token, dpa_u_a_
 }
 
 
+void infer_expression_type_fixup(AST_expression**const pexpr);
+AST_block* parse_block_declarative(AST_block_unknown* ub, enum AST_node_type type);
+
 
 #define MAX_PRECEDENCE 0x7FFF
 
@@ -400,9 +403,11 @@ static const int classifier_to_inferece_flags[] = {
 
 static void incomplete_expression_application_common_early_inference(AST_incomplete_expression_application* iexa, bool fixup){
   AST_expression**const children = dpa_u_list_data(&iexa->children);
-  const size_t children_count = dpa_u_list_length(&iexa->children);
+  const size_t initial_children_count = dpa_u_list_length(&iexa->children);
+  size_t children_count = initial_children_count;
   if(children_count && !children[0]->result_type.is_resolved)
-    children[0]->result_type.inference.inference_flags &= VRIF_VALUE_IS_ROUTINE | VRIF_TYPE_MASK | VRIF_CLASSIFIER_MASK;
+    if(ch_set_and(&children[0]->result_type.inference.inference_flags, VRIF_VALUE_IS_ROUTINE | VRIF_TYPE_MASK | VRIF_CLASSIFIER_MASK) && fixup)
+      infer_expression_type_fixup(&children[0]);
   int returnable_subset = VRIF_VALUE_MASK | VRIF_TYPE_MASK;
   int inference_flags = VRIF_VALUE_MASK | VRIF_TYPE_MASK;
   for(size_t i=children_count; i--; ){
@@ -417,9 +422,11 @@ static void incomplete_expression_application_common_early_inference(AST_incompl
         if(i == children_count-1){
           child->result_type.is_resolved = false;
           child->result_type.inference.inference_flags = 0;
+          // TODO: produce an error instead
         }else{
           if(!children[i+1]->result_type.is_resolved)
-            children[i+1]->result_type.inference.inference_flags &= f | VRIF_VALUE_IS_ROUTINE;
+            if(ch_set_and(&children[i+1]->result_type.inference.inference_flags, f | VRIF_VALUE_IS_ROUTINE) && fixup)
+              infer_expression_type_fixup(&(AST_expression*){children[i+1]});
         }
         returnable_subset &= f;
       }else if(cif & VRIF_VALUE_IS_ROUTINE && i != children_count-1){
@@ -437,25 +444,32 @@ static void incomplete_expression_application_common_early_inference(AST_incompl
       }
       if(i>0 && !(cif & ~(VRIF_VALUE_MASK & ~VRIF_VALUE_IS_ROUTINE))){
         if(!children[i-1]->result_type.is_resolved)
-          children[i-1]->result_type.inference.inference_flags &= VRIF_VALUE_IS_ROUTINE | VRIF_TYPE_IS_OBJECT | VRIF_CLASSIFIER_MASK | ((cif & VRIF_VALUE_MASK)<<(VRIF_TYPE_START-VRIF_VALUE_START));
+          if(ch_set_and(&children[i-1]->result_type.inference.inference_flags, VRIF_VALUE_MASK | VRIF_TYPE_IS_OBJECT | VRIF_CLASSIFIER_MASK | ((cif & VRIF_VALUE_MASK)<<(VRIF_TYPE_START-VRIF_VALUE_START))) && fixup)
+            infer_expression_type_fixup(&(AST_expression*){children[i-1]});
       }
     }
     inference_flags = VRIF_VALUE_MASK | VRIF_TYPE_MASK | VRIF_CLASSIFIER_MASK;
   }
+  if(initial_children_count - children_count)
+    dpa_u_list_shrink(&iexa->children, initial_children_count - children_count);
   iexa->operator.expression.result_type.inference.inference_flags &= returnable_subset;
 }
 
-void infer_same_type(struct valueish_type* a, struct valueish_type* b){
+bool infer_same_type(struct valueish_type* a, struct valueish_type* b){
   if(a->is_resolved && b->is_resolved){
     // TODO: assert equality
+    return false;
   }else if(a->is_resolved){
     *b = *a;
+    return true;
   }else if(b->is_resolved){
     *a = *b;
+    return false;
   }else{
     int subset = a->inference.inference_flags & b->inference.inference_flags;
     a->inference.inference_flags = subset;
     b->inference.inference_flags = subset;
+    return true;
   }
 }
 
@@ -585,7 +599,8 @@ void infer_expression_type_fixup(AST_expression**const pexpr){
     incomplete_expression_application_common_early_inference(dpa_u_container_of(expr, AST_incomplete_expression_application, operator.expression), true);
   }else if(AST_is(type, op_assignment)){
     AST_operator_binary* dc = dpa_u_container_of(expr, AST_operator_binary, operator.expression);
-    infer_same_type(&dc->input[1]->result_type, &expr->result_type);
+    if(infer_same_type(&expr->result_type, &dc->input[1]->result_type))
+      infer_expression_type_fixup(&dc->input[1]);
   }else if(is_numeric_operator(type)){ // numeric -> numeric
     AST_operator_binary* dc = dpa_u_container_of(expr, AST_operator_binary, operator.expression);
     int a = expression_get_inference_flags(dc->input[0]);
@@ -881,7 +896,7 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
       AST_incomplete_expression_application* expr;
       {
         AST_expression* left_child = find_node_to_insert_above_by_precedence(top, 0x0200);
-        if(AST_is(left_child->ast.type, incomplete_expression_application)){
+        if(AST_is(left_child->ast.type, incomplete_expression_application) && !left_child->is_parentesized){
           expr = dpa_u_container_of(left_child, AST_incomplete_expression_application, operator.expression);
         }else{
           expr = AST_new(incomplete_expression_application);
@@ -1006,13 +1021,68 @@ AST_statement* parse_statement(struct token*** pit, struct token** end, AST_bloc
   return 0;
 }
 
+void parse_child_blocks(struct scope* parent){
+  if(!parent->last)
+    return;
+  AST_AST** it = &parent->last;
+  for(bool last = false; !last; ){
+    it = &AST_get_scope(*it)->next;
+    last = *it == parent->last;
+    if(AST_is((*it)->type, block_unknown)){
+      AST_block_unknown* bu = dpa_u_container_of(*it, AST_block_unknown, block_declarative.block.ast);
+      enum AST_node_type target_type = 0;
+      if(AST_is(bu->block_declarative.block.ast.parent->type, incomplete_block)){
+        AST_incomplete_block* ib = dpa_u_container_of(bu->block_declarative.block.ast.parent, AST_incomplete_block, expression.ast);
+        target_type = ib->target_type;
+      }
+      if(!target_type)
+        continue;
+      AST_block* block = parse_block_declarative(bu, target_type);
+      if(!block){
+        // TODO: returrn error
+        continue;
+      }
+      if(last)
+        parent->last = &block->ast;
+      *it = &block->ast;
+      ((AST_block_declarative*) block)->scope.next = bu->block_declarative.scope.next;
+      free(bu);
+
+      // AST_block_code
+      // AST_block_dataflow
+/*      switch(block->ast.type){
+        case AST_T_block_struct_type: {
+/*          AST_struct_type* st = AST_new(struct_type);
+          st->block = (void*)block;
+          block->ast.parent = &st->expression.ast;
+          AST_replace(&ib->expression.ast, &st->expression.ast);*/
+/*          if(*it == parent->last)
+            parent->last = &block->ast;
+          ((AST_block_declarative*) block)->scope.next = ib->block->block_declarative.scope.next;
+          *it = &block->ast;
+          free(ib);
+        }; break;
+        case AST_T_block_struct_value: {
+          /*AST_struct_value* sv = AST_new(struct_value);
+          sv->block = (void*)block;
+          block->ast.parent = &sv->expression.ast;
+          AST_replace(&ib->expression.ast, &sv->expression.ast);*/
+/*          if(*it == parent->last)
+            parent->last = &block->ast;
+          *it = &block->ast;
+          free(ib);
+        }; break;
+        default: break;
+      }*/
+    }
+  }
+}
+
 AST_block* parse_block_declarative(AST_block_unknown* ub, enum AST_node_type type){
-  AST_block_declarative* b=0;
-  if(AST_is(type, block_module)){
-    b = calloc(1, sizeof(AST_block_module));
-  }else if(AST_is(type, block_struct_type)){
-    b = calloc(1, sizeof(AST_block_struct_type));
-  }else return 0;
+  if(!(AST_is(type, block_module)
+    || AST_is(type, block_struct_type)
+  )) return 0;
+  AST_block_declarative* b = AST_new_g(type);
   b->block.ast.parent = ub->block_declarative.block.ast.parent;
   struct scope* scope = AST_get_scope(&b->block.ast);
   for(AST_AST* it=b->block.ast.parent; it; it=it->parent){
@@ -1038,6 +1108,7 @@ AST_block* parse_block_declarative(AST_block_unknown* ub, enum AST_node_type typ
     dpa_u_list_append(&b->declarations, 1, &s);
   }
   AST_replace(&ub->block_declarative.block.ast, &b->block.ast);
+  parse_child_blocks(&b->scope);
   return &b->block;
 }
 

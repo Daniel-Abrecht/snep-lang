@@ -289,6 +289,7 @@ struct AST_operator_binary {
 
 struct AST_op_member { AST_operator_binary operator_binary; };
 struct AST_op_cast { AST_operator_binary operator_binary; };
+struct AST_op_function_call { AST_operator_binary operator_binary; };
 abstract struct AST_op_assignment { AST_operator_binary operator_binary; };
 struct AST_op_assignment_normal { AST_op_assignment assignment; }; // Has verry low precedence
 struct AST_op_assignment_inline { AST_op_assignment assignment; }; // Has higher precedence

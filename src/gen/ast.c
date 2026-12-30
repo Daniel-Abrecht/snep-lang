@@ -653,6 +653,27 @@ const struct AST_M_type ast_type_meta[] = {
     .children_count = 2,
     .size = sizeof(AST_op_cast),
   },
+  [AST_T_op_function_call] = {
+    .name = "op_function_call",
+    .children = (const struct AST_M_field[]){
+      {
+        .name = "operator_binary.operator.expression.ast.parent",
+        .offset = offsetof(AST_op_function_call, operator_binary.operator.expression.ast.parent),
+        .count = 1,
+        .type = E_AST_M_member,
+        .is_child = 0,
+      },
+      {
+        .name = "operator_binary.input",
+        .offset = offsetof(AST_op_function_call, operator_binary.input),
+        .count = 2,
+        .type = E_AST_M_member,
+        .is_child = 1,
+      },
+    },
+    .children_count = 2,
+    .size = sizeof(AST_op_function_call),
+  },
   [AST_T_op_assignment_normal] = {
     .name = "op_assignment_normal",
     .children = (const struct AST_M_field[]){
