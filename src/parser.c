@@ -748,6 +748,8 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
             if(0) case TOKEN_BLOCK_BRACE_VALUE: tmp = AST_T_block_struct_value;
             // if(0) case TOKEN_BLOCK_BRACE_TEMPLATE: {}
             AST_block_unknown* ub = AST_new(block_unknown);
+            ub->token_list  = dpa_u_list_data  (&b->token_list);
+            ub->token_count = dpa_u_list_length(&b->token_list);
             AST_incomplete_block* iub = AST_new(incomplete_block);
             iub->block = ub;
             ub->block_declarative.block.ast.parent = &iub->expression.ast;
@@ -1092,9 +1094,8 @@ AST_block* parse_block_declarative(AST_block_unknown* ub, enum AST_node_type typ
     break;
   }
   b->block.ast.type = type;
-  struct token**const start = dpa_u_list_data(&ub->token_list);
-  struct token**const end = start + dpa_u_list_length(&ub->token_list);
-  struct token** it = start;
+  struct token**const end = ub->token_list + ub->token_count;
+  struct token** it = ub->token_list;
   while(it < end){
     AST_statement* s = parse_statement(&it, end, b);
     if(!s){
@@ -1115,8 +1116,9 @@ AST_block* parse_block_declarative(AST_block_unknown* ub, enum AST_node_type typ
 bool parse(struct lexer* lex, struct parser* result){
   AST_block_unknown block = {
     .block_declarative.block.ast.type = AST_T_block_unknown,
+    .token_list  = dpa_u_list_data  (&lex->block.token_list),
+    .token_count = dpa_u_list_length(&lex->block.token_list),
   };
-  dpa_u_list_swap(&block.token_list, &lex->block.token_list);
   AST_block* module_block = parse_block_declarative(&block, AST_T_block_module);
   if(!module_block)
     goto error;

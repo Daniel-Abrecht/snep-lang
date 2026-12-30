@@ -183,7 +183,8 @@ abstract struct AST_block_declarative {
 
 struct AST_block_unknown {
   AST_block_declarative block_declarative;
-  dpa_u_list(struct token*) token_list;
+  struct token** token_list;
+  size_t token_count;
 };
 
 struct AST_block_module {
