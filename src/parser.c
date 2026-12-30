@@ -889,6 +889,7 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
     }
     if(!value)
       continue;
+    value->precedence = 0;
     backtrack_i = 0;
     if(top == &terminator.expression){
       AST_replace(&top->ast, &value->ast);
@@ -898,7 +899,7 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
       AST_incomplete_expression_application* expr;
       {
         AST_expression* left_child = find_node_to_insert_above_by_precedence(top, 0x0200);
-        if(AST_is(left_child->ast.type, incomplete_expression_application) && !left_child->is_parentesized){
+        if(AST_is(left_child->ast.type, incomplete_expression_application)){
           expr = dpa_u_container_of(left_child, AST_incomplete_expression_application, operator.expression);
         }else{
           expr = AST_new(incomplete_expression_application);
