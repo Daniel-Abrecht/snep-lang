@@ -6,8 +6,8 @@ const struct AST_M_type ast_type_meta[] = {
     .name = "statement_expression",
     .children = (const struct AST_M_field[]){
       {
-        .name = "ast.parent",
-        .offset = offsetof(AST_statement_expression, ast.parent),
+        .name = "statement.ast.parent",
+        .offset = offsetof(AST_statement_expression, statement.ast.parent),
         .count = 1,
         .type = E_AST_M_member,
         .is_child = 0,
@@ -442,6 +442,34 @@ const struct AST_M_type ast_type_meta[] = {
     },
     .children_count = 2,
     .size = sizeof(AST_incomplete_block),
+  },
+  [AST_T_op_function] = {
+    .name = "op_function",
+    .children = (const struct AST_M_field[]){
+      {
+        .name = "operator_unary.operator.expression.ast.parent",
+        .offset = offsetof(AST_op_function, operator_unary.operator.expression.ast.parent),
+        .count = 1,
+        .type = E_AST_M_member,
+        .is_child = 0,
+      },
+      {
+        .name = "operator_unary.input",
+        .offset = offsetof(AST_op_function, operator_unary.input),
+        .count = 1,
+        .type = E_AST_M_member,
+        .is_child = 1,
+      },
+      {
+        .name = "body",
+        .offset = offsetof(AST_op_function, body),
+        .count = 1,
+        .type = E_AST_M_member,
+        .is_child = 1,
+      },
+    },
+    .children_count = 3,
+    .size = sizeof(AST_op_function),
   },
   [AST_T_op_copy] = {
     .name = "op_copy",

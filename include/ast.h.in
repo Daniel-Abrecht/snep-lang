@@ -152,7 +152,7 @@ abstract struct AST_statement {
 };
 
 struct AST_statement_expression {
-  AST_AST ast;
+  AST_statement statement;
   AST_expression* expression;
 };
 
@@ -273,6 +273,11 @@ abstract struct AST_operator {
 abstract struct AST_operator_unary {
   AST_operator operator;
   AST_expression* input;
+};
+
+struct AST_op_function {
+  AST_operator_unary operator_unary;
+  AST_block_code* body;
 };
 
 struct AST_op_copy { AST_operator_unary operator_unary; };

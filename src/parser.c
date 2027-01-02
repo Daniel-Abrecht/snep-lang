@@ -358,7 +358,7 @@ static bool is_boolean_operator(enum AST_node_type t){
     case AST_T_op_equal:
     case AST_T_op_not_equal:
     case AST_T_op_less_than:
-    case AST_T_incomplete_op_less_than_equal_or_function_type:
+    case AST_T_op_less_than_equal:
     case AST_T_op_greater_than:
     case AST_T_op_greater_than_equal:
       return true;
@@ -505,6 +505,9 @@ void infer_initial_expression_type_single(AST_expression* expr){
   }else if(type == AST_T_op_copy){
     set_initial_child_subset_trivial(expr, VRIF_VALUE_MASK);
     returnable_subset = VRIF_VALUE_IS_POINTER;
+  }else if(type == AST_T_op_function){
+    set_initial_child_subset_trivial(expr, VRIF_TYPE_IS_ROUTINE);
+    returnable_subset = VRIF_VALUE_IS_ROUTINE;
   }else if(type == AST_T_op_cast){
   }else if(type == AST_T_op_member){
     set_initial_child_subset_trivial(expr, VRIF_VALUE_IS_OBJECT | VRIF_VALUE_IS_POINTER);
@@ -724,6 +727,44 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
               fprintf(stderr, "Failed to parse expression\n");
               exit(99);
             }
+            if( AST_is(value->ast.type, incomplete_op_less_than_equal_or_function_type)
+             && t+1<end && t[1]->type == TOKEN_BLOCK
+             && (((struct token_block*)t[1])->block_type == TOKEN_BLOCK_BRACE_AUTO || ((struct token_block*)t[1])->block_type == TOKEN_BLOCK_BRACE_CODE)
+            ){
+              // Always treat `(a<=b){}` and `(a<=b) <{}` as function expressions. This intentially alters precedence
+              // rules for this special case, something like `ft=(a<=b); ft {}&` will treat `{}` as a struct value literal
+              // that is then copied with the copy operator, rather than a function a reference is taken of, which can
+              // be written as `(ft {})&`. This could be not what was meant for an expression like `f (a<=b) {}` where
+              // f is a function taking a boolean and returning a function which is called using a struct value, in that
+              // case, use parentheses. It is impossible to handle both cases without some sort of syntactic disambiguation,
+              // type / semantics based fixups are too late for significant structural changes.
+              struct token_block* tb = (struct token_block*)t[1];
+              t += 1;
+              AST_op_function* fun = AST_new(op_function);
+              fun->operator_unary.input = value;
+              value->ast.parent = &fun->operator_unary.operator.expression.ast;
+              value = &fun->operator_unary.operator.expression;
+              AST_block_code* bc = (AST_block_code*)parse_block_declarative(&(AST_block_unknown){
+                .block_declarative.block.ast.type = AST_T_block_unknown,
+                .token_list  = dpa_u_list_data  (&tb->token_list),
+                .token_count = dpa_u_list_length(&tb->token_list),
+              }, AST_T_block_code);
+              if(!bc){
+                fprintf(stderr, "Failed to parse expression\n");
+                exit(99);
+              }
+              fun->body = bc;
+              bc->block_declarative.block.ast.parent = &fun->operator_unary.operator.expression.ast;
+              bc->block_declarative.scope.parent_scope = scope_node;
+              if(!scope->last){
+                bc->block_declarative.scope.next = &bc->block_declarative.block.ast;
+              }else{
+                struct scope* last_scope = AST_get_scope(scope->last);
+                bc->block_declarative.scope.next = last_scope->next;
+                last_scope->next = &bc->block_declarative.block.ast;
+              }
+              scope->last = &bc->block_declarative.block.ast;
+            }
           } break;
           case TOKEN_BLOCK_BRACKET: { // []
             // TODO: handle empty contents, used in array types of unknown size
@@ -880,7 +921,7 @@ AST_expression* parse_expression(struct token** start, struct token** end, AST_A
               value = &AST_new(entity_unknown)->expression;
             } break;
             default: {
-              fprintf(stderr, "Keyword not allowed here.\n");
+              fprintf(stderr, "%03zu:%03zu: Keyword not allowed here.\n", t[0]->line, t[0]->character);
               exit(99);
             }
           }
@@ -973,7 +1014,9 @@ AST_statement* parse_declaration(struct token*** pit, struct token** end, AST_bl
   if(AST_is(type, block_code) && !s.visibility)
     return 0; // Visibility is mandatory in a code block
   if(AST_is(type, block_struct_type) && s.visibility)
-    return 0; // Declarations in a struct mustn't have a visibility specified
+    return 0; // Declarations in a struct type literal mustn't have a visibility specified
+  if(AST_is(type, block_struct_value) && s.visibility)
+    return 0; // Declarations in a struct value literal mustn't have a visibility specified
   if(end-it < 3)
     return 0;
   if(it[0]->type != TOKEN_IDENTIFIER || !token_is_operator(it[1], OP(TOKEN_OP_DEFINE)))
@@ -985,16 +1028,13 @@ AST_statement* parse_declaration(struct token*** pit, struct token** end, AST_bl
   for(; it<end; it++){
     if(token_is_operator(it[0], OP(TOKEN_OP_SEMICOLON))){
       consume_delimiter = true;
-      goto found;
+      break;
     }
   }
-  return 0;
-found:;
   AST_expression* expr = parse_expression(expr_start, it, &b->block.ast, false);
   if(!expr)
     return 0;
-  AST_declaration* dec = calloc(1, sizeof(AST_declaration));
-  dec->statement.ast.type = AST_T_declaration;
+  AST_declaration* dec = AST_new(declaration);
   dec->statement.ast.parent = &b->block.ast;
   dec->name = name;
   dec->expression = expr;
@@ -1002,6 +1042,27 @@ found:;
   dec->specifier = s;
   *pit = it + consume_delimiter;
   return &dec->statement;
+}
+
+AST_statement* parse_expression_statement(struct token*** pit, struct token** end, AST_block_declarative* b){
+  struct token** it = *pit;
+  bool consume_delimiter = false;
+  struct token** expr_start = it;
+  for(; it<end; it++){
+    if(token_is_operator(it[0], OP(TOKEN_OP_SEMICOLON))){
+      consume_delimiter = true;
+      break;
+    }
+  }
+  AST_expression* expr = parse_expression(expr_start, it, &b->block.ast, false);
+  if(!expr)
+    return 0;
+  AST_statement_expression* se = AST_new(statement_expression);
+  se->statement.ast.parent = &b->block.ast;
+  se->expression = expr;
+  expr->ast.parent = &se->statement.ast;
+  *pit = it + consume_delimiter;
+  return &se->statement;
 }
 
 AST_statement* parse_statement(struct token*** pit, struct token** end, AST_block_declarative* b){
@@ -1017,6 +1078,8 @@ AST_statement* parse_statement(struct token*** pit, struct token** end, AST_bloc
     }
   }
   AST_statement* s = parse_declaration(pit, end, b);
+  if(!s) if(AST_is(type, block_struct_value) || AST_is(type, block_code))
+    s = parse_expression_statement(pit, end, b);
   if(s) return s;
   print_token(*it, 0);
   it++;
@@ -1051,32 +1114,29 @@ void parse_child_blocks(struct scope* parent){
       ((AST_block_declarative*) block)->scope.next = bu->block_declarative.scope.next;
       free(bu);
 
-      // AST_block_code
-      // AST_block_dataflow
-/*      switch(block->ast.type){
-        case AST_T_block_struct_type: {
-/*          AST_struct_type* st = AST_new(struct_type);
-          st->block = (void*)block;
-          block->ast.parent = &st->expression.ast;
-          AST_replace(&ib->expression.ast, &st->expression.ast);*/
-/*          if(*it == parent->last)
-            parent->last = &block->ast;
-          ((AST_block_declarative*) block)->scope.next = ib->block->block_declarative.scope.next;
-          *it = &block->ast;
-          free(ib);
-        }; break;
-        case AST_T_block_struct_value: {
-          /*AST_struct_value* sv = AST_new(struct_value);
-          sv->block = (void*)block;
-          block->ast.parent = &sv->expression.ast;
-          AST_replace(&ib->expression.ast, &sv->expression.ast);*/
-/*          if(*it == parent->last)
-            parent->last = &block->ast;
-          *it = &block->ast;
-          free(ib);
-        }; break;
-        default: break;
-      }*/
+      if(AST_is(block->ast.parent->type, incomplete_block)){
+        // AST_block_code
+        // AST_block_dataflow
+        switch(block->ast.type){
+          case AST_T_block_struct_type: {
+            AST_struct_type* pt = AST_new(struct_type);
+            pt->block = (void*)block;
+            AST_AST* old = block->ast.parent;
+            block->ast.parent = &pt->expression.ast;
+            AST_replace(old, &pt->expression.ast);
+            free(old);
+          }; break;
+          case AST_T_block_struct_value: {
+            AST_struct_value* pt = AST_new(struct_value);
+            pt->block = (void*)block;
+            AST_AST* old = block->ast.parent;
+            block->ast.parent = &pt->expression.ast;
+            AST_replace(old, &pt->expression.ast);
+            free(old);
+          }; break;
+          default: break;
+        }
+      }
     }
   }
 }
@@ -1084,6 +1144,8 @@ void parse_child_blocks(struct scope* parent){
 AST_block* parse_block_declarative(AST_block_unknown* ub, enum AST_node_type type){
   if(!(AST_is(type, block_module)
     || AST_is(type, block_struct_type)
+    || AST_is(type, block_struct_value)
+    || AST_is(type, block_code)
   )) return 0;
   AST_block_declarative* b = AST_new_g(type);
   b->block.ast.parent = ub->block_declarative.block.ast.parent;
